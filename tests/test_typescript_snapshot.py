@@ -348,3 +348,50 @@ def test_conflicting_duplicated_parameters_raise() -> None:
         write_rest_controller_to_typescript_interface(
             rest_controller, ConflictingController
         )
+
+
+def test_controller_exposes_query_key_name_getter() -> None:
+    """The query key name survives minification; a getter keeps it tree-shakeable."""
+    output = write_microservice_to_typescript_interface(
+        Microservice(controllers=[ItemsController, WsController])
+    )
+
+    for name in ("ItemsController", "WsController"):
+        class_body = output.split(f"export class {name} extends HttpService {{")[1]
+        assert class_body.startswith(
+            f'\n\tstatic get queryKeyName(): string {{\n\t\treturn "{name}";\n\t}}\n'
+        )
+    assert "static queryKeyName" not in output
+    assert "static readonly queryKeyName" not in output
+
+
+def test_repeated_controller_object_is_emitted_once() -> None:
+    output = write_microservice_to_typescript_interface(
+        Microservice(controllers=[WsController, WsController])
+    )
+
+    assert output.count("export class WsController extends HttpService") == 1
+
+
+def test_controllers_with_the_same_name_raise() -> None:
+    def make_controller() -> type:
+        @RestController("/other-ws")
+        class WsController:
+            @Get("/status")
+            async def status(self) -> None:
+                raise NotImplementedError
+
+        return WsController
+
+    other = make_controller()
+
+    with pytest.raises(
+        ValueError, match="Two REST controllers are named 'WsController'"
+    ) as exc:
+        write_microservice_to_typescript_interface(
+            Microservice(controllers=[WsController, other])
+        )
+
+    message = str(exc.value)
+    assert f"{__name__}.WsController" in message
+    assert "make_controller.<locals>.WsController" in message

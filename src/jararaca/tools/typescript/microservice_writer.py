@@ -76,11 +76,27 @@ def _write_microservice(microservice: Microservice) -> str:
     # Add all explicitly exposed types
     mapped_types_set.update(ExposeType.get_all_exposed_types())
 
+    controllers_by_name: dict[str, type] = {}
+
     for controller in microservice.controllers:
         rest_controller = RestController.get_last(controller)
 
         if rest_controller is None:
             continue
+
+        # The class name is the react-query key name (queryKeyName): two controllers
+        # with the same name would share cache entries.
+        seen = controllers_by_name.get(controller.__name__)
+        if seen is controller:
+            continue
+        if seen is not None:
+            raise ValueError(
+                f"Two REST controllers are named {controller.__name__!r}: "
+                f"{seen.__module__}.{seen.__qualname__} and "
+                f"{controller.__module__}.{controller.__qualname__}. "
+                "Their TypeScript classes and query keys would collide; rename one."
+            )
+        controllers_by_name[controller.__name__] = controller
 
         controller_class_strio, types, hooks_strio = (
             write_rest_controller_to_typescript_interface(

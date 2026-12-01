@@ -39,6 +39,12 @@ def write_rest_controller_to_typescript_interface(
 
     class_buffer = StringIO()
     class_buffer.write(f"export class {class_name} extends HttpService {{\n")
+    # Stable react-query key name: minifiers may rename or inline the class, leaving
+    # `.name` shortened or empty. A getter (not a static field) keeps the class
+    # tree-shakeable, since fields may be lowered to an assignment after the class.
+    class_buffer.write(
+        f'\tstatic get queryKeyName(): string {{\n\t\treturn "{class_name}";\n\t}}\n'
+    )
 
     mapped_types: set[Any] = set()
 

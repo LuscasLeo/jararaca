@@ -95,6 +95,9 @@ export interface WebSocketMessageWrapper<INHERITS_WS_MESSAGE> {
   message: INHERITS_WS_MESSAGE;
 }
 export class ItemsController extends HttpService {
+	static get queryKeyName(): string {
+		return "ItemsController";
+	}
 	async bothItem(x_token: string, body: CreateItem): Promise<Item> {
 		const response = await this.httpBackend.request<Item>({ 
 			method: "POST",
@@ -261,6 +264,9 @@ export const itemsController = /*#__PURE__*/ (() => ({
 	},
 }))();
 export class WsController extends HttpService {
+	static get queryKeyName(): string {
+		return "WsController";
+	}
 	async status(): Promise<"ok"> {
 		const response = await this.httpBackend.request<"ok">({ 
 			method: "GET",
@@ -280,6 +286,9 @@ export interface Ping extends Omit<WebSocketMessageBase, "MESSAGE_ID"> {
   seq: number;
 }
 export class RichController extends HttpService {
+	static get queryKeyName(): string {
+		return "RichController";
+	}
 	async mixed(tenant: string, trace: string, upload: File, payload: CreateItem, search: string, scope_id: number, plain_path: number, plain_query: string, profile: ProfileInput, item: CreateItem, q: string, flag: boolean, files: Array<File>, token: string, session: string, cookie_value: string, header_value: string, profile_query: Profile, profile_path: Profile, profile_body: Profile, form_value: number): Promise<Array<ProfileOutput>> {
 		const response = await this.httpBackend.request<Array<ProfileOutput>>({ 
 			method: "POST",
@@ -312,6 +321,9 @@ export class RichController extends HttpService {
 	}
 }
 export class AliasPathController extends HttpService {
+	static get queryKeyName(): string {
+		return "AliasPathController";
+	}
 	async getUser(org_id: number, user_id: number, legacy_id: string, page: number): Promise<null> {
 		const response = await this.httpBackend.request<null>({ 
 			method: "GET",
@@ -332,6 +344,9 @@ export class AliasPathController extends HttpService {
 	}
 }
 export class GuardedController extends HttpService {
+	static get queryKeyName(): string {
+		return "GuardedController";
+	}
 	async ping(tenant_id: number, limit: number, token: string, session: string, upload: File): Promise<null> {
 		const response = await this.httpBackend.request<null>({ 
 			method: "GET",
