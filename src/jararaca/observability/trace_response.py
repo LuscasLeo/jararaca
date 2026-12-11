@@ -73,6 +73,18 @@ class TraceResponseHeaderMiddleware:
         overwrite: bool = False,
         expose_via_cors: bool = True,
     ) -> None:
+        """
+        Initialize the ``TraceResponseHeaderMiddleware``.
+
+        Args:
+            app: The wrapped ASGI application.
+            header_name: Name of the response header that carries the trace
+            context.
+            overwrite: Whether an existing header of that name is replaced.
+            expose_via_cors: Whether the header name is appended to
+            ``access-control-expose-headers`` on responses that already have
+            CORS headers.
+        """
         self.app = app
         self.header_name = header_name
         self.header_name_bytes = header_name.encode("latin-1").lower()
@@ -97,6 +109,13 @@ class TraceResponseHeaderMiddleware:
         await self.app(scope, receive, send_wrapper)
 
     def apply(self, scope: Scope, message: Message, entry_span: trace.Span) -> None:
+        """Add the trace header to the ``http.response.start`` message, in place.
+
+        Args:
+            scope: ASGI scope of the connection.
+            message: The ``http.response.start`` message being sent.
+            entry_span: Span that was current when the request entered.
+        """
         headers: list[tuple[bytes, bytes]] = list(message.get("headers") or [])
 
         if not self.overwrite and _has_header(headers, self.header_name_bytes):

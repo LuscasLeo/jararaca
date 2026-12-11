@@ -55,6 +55,14 @@ class SendToRoomsMessage:
 
 
 class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
+    """
+    WebSocket connection backend that fans messages out through Redis pub/sub.
+
+    Broadcasts and room messages are published to two channels and every instance
+    subscribed to them delivers the message to its local connections, so several
+    application processes can share the same rooms.
+    """
+
     def __init__(
         self,
         conn: "Redis[bytes]",
@@ -65,6 +73,18 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
         retry_delay: float = 5.0,
         max_concurrent_tasks: int = 1000,
     ) -> None:
+        """
+        Initialize the ``RedisWebSocketConnectionBackend``.
+
+        Args:
+            conn: Async Redis client.
+            broadcast_pubsub_channel: Channel used for broadcast messages.
+            send_pubsub_channel: Channel used for room messages.
+            consume_broadcast_timeout: Seconds each poll of the broadcast channel waits.
+            consume_send_timeout: Seconds each poll of the send channel waits.
+            retry_delay: Seconds to wait before restarting a consumer that stopped.
+            max_concurrent_tasks: Maximum number of deliveries in flight at once.
+        """
 
         self.redis = conn
         self.broadcast_pubsub_channel = broadcast_pubsub_channel
@@ -85,6 +105,12 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
 
     @property
     def shutdown_event(self) -> asyncio.Event:
+        """
+        Event signalling shutdown, set by :meth:`configure`.
+
+        Raises:
+            RuntimeError: If the backend was not configured yet.
+        """
         if self.__shutdown_event is None:
             raise RuntimeError(
                 "Shutdown event is not set. Please configure the backend before using it."
@@ -93,6 +119,12 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
 
     @property
     def send_func(self) -> SendFunc:
+        """
+        Callback delivering room messages to local connections, set by :meth:`configure`.
+
+        Raises:
+            RuntimeError: If the backend was not configured yet.
+        """
         if self.__send_func is None:
             raise RuntimeError(
                 "Send function is not set. Please configure the backend before using it."
@@ -101,6 +133,12 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
 
     @property
     def broadcast_func(self) -> BroadcastFunc:
+        """
+        Callback delivering broadcasts to local connections, set by :meth:`configure`.
+
+        Raises:
+            RuntimeError: If the backend was not configured yet.
+        """
         if self.__broadcast_func is None:
             raise RuntimeError(
                 "Broadcast function is not set. Please configure the backend before using it."
@@ -108,6 +146,9 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
         return self.__broadcast_func
 
     async def broadcast(self, message: bytes) -> None:
+        """
+        Publish *message* on the broadcast channel; errors are logged and re-raised.
+        """
         try:
             await self.redis.publish(
                 self.broadcast_pubsub_channel,
@@ -120,6 +161,9 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
             raise
 
     async def send(self, rooms: list[str], message: bytes) -> None:
+        """
+        Publish *message* for *rooms* on the send channel; errors are logged and re-raised.
+        """
         try:
             await self.redis.publish(
                 self.send_pubsub_channel,
@@ -134,6 +178,17 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
     def configure(
         self, broadcast: BroadcastFunc, send: SendFunc, shutdown_event: asyncio.Event
     ) -> None:
+        """
+        Wire the delivery callbacks and start the Redis consumers.
+
+        Args:
+            broadcast: Callback delivering a broadcast to local connections.
+            send: Callback delivering a room message to local connections.
+            shutdown_event: Event that stops the consumers when set.
+
+        Raises:
+            RuntimeError: If the backend is already configured.
+        """
         if self.__shutdown_event is not None:
             raise RuntimeError("Backend is already configured.")
         self.__shutdown_event = shutdown_event
@@ -143,6 +198,7 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
         self.setup_broadcast_consumer()
 
     def setup_send_consumer(self) -> None:
+        """Start the task consuming the send channel and track it."""
 
         send_task = asyncio.get_event_loop().create_task(
             self.consume_send(self.send_func, self.shutdown_event)
@@ -157,6 +213,7 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
         send_task.add_done_callback(self.handle_send_task_done)
 
     def setup_broadcast_consumer(self) -> None:
+        """Start the task consuming the broadcast channel and track it."""
 
         broadcast_task = asyncio.get_event_loop().create_task(
             self.consume_broadcast(self.broadcast_func, self.shutdown_event)
@@ -173,6 +230,10 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
 
     def handle_broadcast_task_done(self, task: asyncio.Task[Any]) -> None:
         # Remove task from set safely with lock
+        """
+        Done callback of the broadcast consumer: log how it ended and restart it after ``retry_delay`` unless shutting down.
+        """
+
         async def remove_task() -> None:
             async with self.lock:
                 self.tasks.discard(task)
@@ -199,6 +260,10 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
 
     def handle_send_task_done(self, task: asyncio.Task[Any]) -> None:
         # Remove task from set safely with lock
+        """
+        Done callback of the send consumer: log how it ended and restart it after ``retry_delay`` unless shutting down.
+        """
+
         async def remove_task() -> None:
             async with self.lock:
                 self.tasks.discard(task)
@@ -246,6 +311,19 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
     async def consume_broadcast(
         self, broadcast: BroadcastFunc, shutdown_event: asyncio.Event
     ) -> None:
+        """
+        Subscribe to the broadcast channel and deliver each message until shutdown.
+
+        Deliveries run as tasks bounded by ``max_concurrent_tasks``.
+
+        Args:
+            broadcast: Callback delivering a broadcast to local connections.
+            shutdown_event: Event that stops the loop when set.
+
+        Raises:
+            Exception: Any connection error, after logging it, so the done callback
+                can restart the consumer.
+        """
         logger.debug("Starting broadcast consumer...")
         try:
             # Validate Redis connection before starting
@@ -309,6 +387,19 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
             raise
 
     async def consume_send(self, send: SendFunc, shutdown_event: asyncio.Event) -> None:
+        """
+        Subscribe to the send channel and deliver each message until shutdown.
+
+        Deliveries run as tasks bounded by ``max_concurrent_tasks``.
+
+        Args:
+            send: Callback delivering a room message to local connections.
+            shutdown_event: Event that stops the loop when set.
+
+        Raises:
+            Exception: Any connection error, after logging it, so the done callback
+                can restart the consumer.
+        """
         logger.debug("Starting send consumer...")
         try:
             # Validate Redis connection before starting
@@ -375,6 +466,9 @@ class RedisWebSocketConnectionBackend(WebSocketConnectionBackend):
             raise
 
     async def shutdown(self) -> None:
+        """
+        Wait for the in-flight deliveries to finish and close the Redis connection.
+        """
         async with self.lock:
 
             await asyncio.gather(*self.tasks, return_exceptions=True)

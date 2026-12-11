@@ -183,6 +183,21 @@ def create_http_server(
     *,
     raise_presentation_exception_if_unhandled: bool = True,
 ) -> ASGIApp:
+    """
+    Build the ASGI application serving *http_app*.
+
+    Creates the container and unit of work provider, builds the FastAPI app (with
+    ``http_app.factory`` when set) and registers the dependency opening the unit
+    of work context for each request.
+
+    Args:
+        http_app: The microservice and its HTTP configuration.
+        raise_presentation_exception_if_unhandled: Whether an unhandled exception
+            is wrapped in :class:`PresentationException` before being raised.
+
+    Returns:
+        The ASGI application.
+    """
 
     app = http_app.app
     factory = http_app.factory

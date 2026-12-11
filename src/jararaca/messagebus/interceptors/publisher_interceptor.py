@@ -22,6 +22,11 @@ class MessageBusConnectionFactory(Protocol):
 
 
 class MessageBusPublisherInterceptor(AppInterceptor):
+    """Interceptor that makes a message publisher available to each transaction.
+
+    Messages published during a transaction are flushed to the broker when the
+    transaction completes. WebSocket transactions are ignored.
+    """
 
     def __init__(
         self,
@@ -31,6 +36,20 @@ class MessageBusPublisherInterceptor(AppInterceptor):
         *,
         open_connection_at_end_of_transaction: bool = False,
     ):
+        """
+        Initialize the ``MessageBusPublisherInterceptor``.
+
+        Args:
+            connection_factory: Factory that provides the broker connection used to
+            publish.
+            connection_name: Name the publisher is registered under, which
+            ``use_publisher`` looks up.
+            message_scheduler: Backend used to schedule delayed messages.
+            open_connection_at_end_of_transaction: When True, messages are collected
+            in memory and the connection is only opened once the transaction
+            ends, and only if something was published. When False, the
+            connection is opened for the flush after the transaction body runs.
+        """
         self.connection_factory = connection_factory
         self.connection_name = connection_name
         self.message_scheduler = message_scheduler
@@ -42,6 +61,11 @@ class MessageBusPublisherInterceptor(AppInterceptor):
     async def intercept(
         self, app_context: AppTransactionContext
     ) -> AsyncGenerator[None, None]:
+        """Provide the publisher around the transaction and flush it afterwards.
+
+        Args:
+            app_context: Context of the transaction being intercepted.
+        """
         if app_context.transaction_data.context_type == "websocket":
             yield
             return

@@ -214,6 +214,12 @@ class WebSocketInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
     """
 
     def __init__(self, backend: WebSocketConnectionBackend) -> None:
+        """
+        Initialize the ``WebSocketInterceptor``.
+
+        Args:
+            backend: The backend that distributes messages between instances.
+        """
         self.backend = backend
         self.shutdown_event = asyncio.Event()
         self.connection_manager = WebSocketConnectionManagerImpl(
@@ -224,6 +230,7 @@ class WebSocketInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
     async def lifecycle(
         self, app: Microservice, container: Container
     ) -> AsyncGenerator[None, None]:
+        """Run while the application lives; sets the shutdown event on exit."""
 
         yield
         self.shutdown_event.set()
@@ -232,6 +239,9 @@ class WebSocketInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
     async def intercept(
         self, app_context: AppTransactionContext
     ) -> AsyncGenerator[None, None]:
+        """
+        Provide the connection manager and a staging sender; staged messages are flushed on success.
+        """
 
         staging_ws_messages_sender = StagingWebSocketMessageSender(
             self.connection_manager
@@ -260,6 +270,17 @@ class WebSocketInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
         container: Container,
         uow_provider: UnitOfWorkContextProvider,
     ) -> APIRouter:
+        """
+        Build the router with a route for every ``WebSocketEndpoint`` of the controllers.
+
+        Args:
+            app: The microservice whose controllers are scanned.
+            container: Container resolving controllers and middlewares.
+            uow_provider: Unit of work provider (unused when building the router).
+
+        Returns:
+            An ``APIRouter`` tagged ``WebSocket``.
+        """
         api_router = APIRouter(
             tags=["WebSocket"],
         )

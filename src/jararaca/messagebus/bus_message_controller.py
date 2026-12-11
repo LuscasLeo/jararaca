@@ -24,6 +24,12 @@ class MessageDisposed(BaseException):
     """
 
     def __init__(self, disposition: MessageDisposition) -> None:
+        """
+        Initialize the ``MessageDisposed``.
+
+        Args:
+            disposition: What the handler decided to do with the message.
+        """
         self.disposition: MessageDisposition = disposition
         super().__init__(f"Message disposed by the handler ({disposition})")
 
@@ -69,29 +75,61 @@ def provide_bus_message_controller(
 
 
 def use_bus_message_controller() -> BusMessageController:
+    """Return the controller of the message currently being handled.
+
+    Raises:
+        LookupError: If called outside of a message handler.
+    """
     return bus_message_controller_ctxvar.get()
 
 
 async def ack() -> None:
+    """Acknowledge the message being handled right away, instead of at handler exit.
+
+    Does not stop the handler. Must be called from inside a message handler.
+    """
     controller = use_bus_message_controller()
     await controller.ack()
 
 
 async def nack() -> NoReturn:
+    """Hand the message being handled back to the broker (negative acknowledgement).
+
+    Raises:
+        MessageDisposed: Always, to unwind the handler at the point of decision.
+    """
     controller = use_bus_message_controller()
     await controller.nack()
 
 
 async def reject() -> NoReturn:
+    """Reject the message being handled without requeueing it.
+
+    Raises:
+        MessageDisposed: Always, to unwind the handler at the point of decision.
+    """
     controller = use_bus_message_controller()
     await controller.reject()
 
 
 async def retry() -> NoReturn:
+    """Schedule a retry of the message being handled and stop the handler.
+
+    Raises:
+        MessageDisposed: Always, to unwind the handler at the point of decision.
+    """
     controller = use_bus_message_controller()
     await controller.retry()
 
 
 async def retry_later(delay: int) -> NoReturn:
+    """Schedule a retry of the message being handled after ``delay`` seconds.
+
+    Args:
+        delay: Seconds to wait before the message is redispatched.
+
+    Raises:
+        MessageDisposed: Always, to unwind the handler at the point of decision.
+    """
     controller = use_bus_message_controller()
     await controller.retry_later(delay)

@@ -90,10 +90,23 @@ class ContextualLoggerExtraAttributesHandler(Handler):
         inject_extra: Callable[[LogRecord], LoggerExtraAttributeMap] | None = None,
         level: int = 0,
     ):
+        """
+        Initialize the ``ContextualLoggerExtraAttributesHandler``.
+
+        Args:
+            inject_extra: Optional callable that receives the record and returns extra
+            attributes to add besides the contextual ones.
+            level: Logging level of the handler.
+        """
         super().__init__(level)
         self.inject_extra = inject_extra
 
     def emit(self, record: LogRecord) -> None:
+        """Copy the contextual extra attributes into the record.
+
+        Keys that are private (start with ``_``), reserved by ``LogRecord`` or already
+        present in the record are skipped.
+        """
         extra_attributes = get_logger_extra_attributes() | (
             self.inject_extra(record) if self.inject_extra else {}
         )

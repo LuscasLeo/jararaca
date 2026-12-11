@@ -178,6 +178,12 @@ class AIOPikaMessagePublisher(InternalMessagePublisher):
 
 
 class GenericPoolConfig(BaseModel):
+    """Configuration of a connection or channel pool.
+
+    Attributes:
+        max_size: Maximum number of items the pool holds.
+    """
+
     max_size: int
 
 
@@ -194,6 +200,12 @@ default_retry_channel = tenacity.retry(
 
 
 class AIOPikaConnectionFactory(MessageBusConnectionFactory):
+    """Connection factory that publishes through RabbitMQ using ``aio_pika``.
+
+    It opens (optionally pooled) connections and channels, retrying with
+    exponential backoff, and hands out a transactional publisher bound to one
+    channel.
+    """
 
     def __init__(
         self,
@@ -203,6 +215,18 @@ class AIOPikaConnectionFactory(MessageBusConnectionFactory):
         channel_pool_config: GenericPoolConfig | None = None,
         message_broker_backend: MessageBrokerBackend | None = None,
     ):
+        """
+        Initialize the ``AIOPikaConnectionFactory``.
+
+        Args:
+            url: AMQP URL of the broker.
+            exchange: Name of the exchange messages are published to.
+            connection_pool_config: When given, connections are pooled with this
+            configuration instead of being opened on every use.
+            channel_pool_config: When given, a channel pool is enabled with this
+            configuration.
+            message_broker_backend: Backend used to store delayed messages.
+        """
         self.url = url
         self.exchange = exchange
         self.message_broker_backend = message_broker_backend
@@ -239,6 +263,10 @@ class AIOPikaConnectionFactory(MessageBusConnectionFactory):
 
     @asynccontextmanager
     async def acquire_connection(self) -> AsyncGenerator[AbstractConnection, Any]:
+        """Yield a broker connection, from the pool when one is configured.
+
+        A fresh connection is opened (and closed on exit) when there is no pool.
+        """
         if not self.connection_pool:
             async with await self._connect() as connection:
                 yield connection
@@ -251,6 +279,10 @@ class AIOPikaConnectionFactory(MessageBusConnectionFactory):
     async def acquire_channel(
         self,
     ) -> AsyncGenerator[aio_pika.abc.AbstractChannel, Any]:
+        """Yield a channel without publisher confirms, retrying on connection failures.
+
+        The retry uses exponential backoff with jitter and has no attempt limit.
+        """
 
         async for attempt in tenacity.AsyncRetrying(
             wait=tenacity.wait_exponential_jitter(initial=1, max=10),
@@ -281,6 +313,11 @@ class AIOPikaConnectionFactory(MessageBusConnectionFactory):
 
     @asynccontextmanager
     async def provide_connection(self) -> AsyncGenerator[AIOPikaMessagePublisher, Any]:
+        """Yield a publisher bound to a channel with an open AMQP transaction.
+
+        The transaction is committed when the block exits normally and rolled back
+        when it raises.
+        """
 
         async with self.acquire_channel() as channel:
             tx = channel.transaction()

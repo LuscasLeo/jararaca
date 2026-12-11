@@ -134,6 +134,22 @@ class HttpResponseEventMiddleware:
         capturable_content_types: Sequence[str] = CAPTURABLE_CONTENT_TYPES,
         redact: BodyRedactor | None = None,
     ) -> None:
+        """
+        Initialize the ``HttpResponseEventMiddleware``.
+
+        Args:
+            app: The wrapped ASGI application.
+            event_name: Name of the event added to the span.
+            capture_body: Whether the response body is recorded. Off by default.
+            max_body_size: Maximum number of body bytes recorded. The reported
+            ``http.response.body.size`` is always the full size.
+            capture_headers: When not empty, only these headers are recorded.
+            sensitive_headers: Headers whose values are replaced by
+            ``REDACTED_HEADER_VALUE``.
+            capturable_content_types: Content type prefixes whose body may be
+            recorded.
+            redact: Rewrites the captured body before it is recorded.
+        """
         self.app = app
         self.event_name = event_name
         self.capture_body = capture_body
@@ -181,6 +197,15 @@ class HttpResponseEventMiddleware:
     def build_attributes(
         self, scope: Scope, record: _ResponseRecord
     ) -> dict[str, AttributeValue]:
+        """Build the attributes of the ``http.response`` event.
+
+        Always includes the body size, plus the status code, the headers and,
+        when enabled and capturable, the (possibly truncated and redacted) body.
+
+        Args:
+            scope: ASGI scope of the connection.
+            record: What was observed from the response.
+        """
         attributes: dict[str, AttributeValue] = {
             "http.response.body.size": record.body_size,
         }
@@ -220,6 +245,7 @@ class HttpResponseEventMiddleware:
         return values[0] if len(values) == 1 else values
 
     def is_capturable(self, record: _ResponseRecord) -> bool:
+        """Whether the response content type allows its body to be captured."""
         content_type = record.header("content-type") or ""
 
         return any(

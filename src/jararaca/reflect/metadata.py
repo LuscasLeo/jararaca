@@ -14,6 +14,8 @@ DECORATED = TypeVar("DECORATED", bound=Union[Callable[..., Awaitable[Any]], type
 
 @dataclass(frozen=True)
 class TransactionMetadata:
+    """Metadata value available during the current transaction context."""
+
     value: Any
     """The value of the metadata."""
 
@@ -27,10 +29,17 @@ metadata_context: ContextVar[Mapping[str, TransactionMetadata]] = ContextVar(
 
 
 def get_metadata(key: str) -> TransactionMetadata | None:
+    """Return the ``TransactionMetadata`` for ``key`` in the current context, or None."""
     return metadata_context.get({}).get(key)
 
 
 def get_metadata_value(key: str, default: Any | None = None) -> Any:
+    """Return the value of the metadata ``key`` in the current context.
+
+    Args:
+        key: Metadata key.
+        default: Returned when the key is not present.
+    """
     metadata = get_metadata(key)
     if metadata is None:
         return default
@@ -38,6 +47,7 @@ def get_metadata_value(key: str, default: Any | None = None) -> Any:
 
 
 def get_all_metadata() -> Mapping[str, TransactionMetadata]:
+    """Return all metadata of the current context, by key (empty if none)."""
     return metadata_context.get({})
 
 
@@ -45,6 +55,10 @@ def get_all_metadata() -> Mapping[str, TransactionMetadata]:
 def start_transaction_metadata_context(
     metadata: Mapping[str, TransactionMetadata],
 ) -> Generator[None, Any, None]:
+    """Context manager that merges ``metadata`` into the current metadata context.
+
+    The previous context is restored on exit.
+    """
 
     current_metadata = metadata_context.get({})
 
@@ -60,6 +74,17 @@ def start_transaction_metadata_context(
 def start_providing_metadata(
     **metadata: Any,
 ) -> Generator[None, Any, None]:
+    """Context manager that provides metadata values to the current context.
+
+    Keyword arguments become metadata keys (marked as not inherited from the controller)
+    and are merged over the metadata already in the context. The previous context is
+    restored on exit.
+
+    Example::
+
+        with start_providing_metadata(tenant="acme"):
+            get_metadata_value("tenant")  # "acme"
+    """
 
     with start_transaction_metadata_context(
         {
@@ -71,6 +96,24 @@ def start_providing_metadata(
 
 
 class SetMetadata(StackableDecorator):
+    """Decorator that attaches a key/value metadata pair to a controller or member.
+
+    Metadata set on a controller class is inherited by its members and can be read at
+    runtime with ``get_metadata`` / ``get_metadata_value``.
+
+    Example::
+
+        @SetMetadata("requires_auth", True)
+        @Get("/me")
+        async def me(self) -> User: ...
+    """
+
     def __init__(self, key: str, value: Any) -> None:
+        """Initialize the instance.
+
+        Args:
+            key: Metadata key.
+            value: Metadata value.
+        """
         self.key = key
         self.value = value

@@ -178,6 +178,15 @@ class TrustAwareTextMapPropagator(TextMapPropagator):
         trust: TrustPredicate,
         wrapped: TextMapPropagator | None = None,
     ) -> None:
+        """
+        Initialize the ``TrustAwareTextMapPropagator``.
+
+        Args:
+            trust: Predicate that receives the ASGI scope and returns whether its
+            trace context may be honoured.
+            wrapped: Propagator that does the real work. Defaults to the current
+            global propagator.
+        """
         self.trust = trust
         self.wrapped = wrapped if wrapped is not None else get_global_textmap()
 
@@ -187,6 +196,12 @@ class TrustAwareTextMapPropagator(TextMapPropagator):
         context: Context | None = None,
         getter: Getter[CarrierT] = default_getter,
     ) -> Context:
+        """Extract the context, ignoring it for untrusted ASGI connections.
+
+        For an untrusted connection the given context (or an empty one) is
+        returned, so no remote parent is set. Any other carrier is delegated to the
+        wrapped propagator.
+        """
         if _is_asgi_connection_scope(carrier) and not self.trust(carrier):
             # No remote parent, so the server span becomes a fresh trace root. The
             # claimed value stays in the request headers and is still recorded as the
@@ -201,10 +216,12 @@ class TrustAwareTextMapPropagator(TextMapPropagator):
         context: Context | None = None,
         setter: Setter[CarrierT] = default_setter,
     ) -> None:
+        """Inject the context into the carrier through the wrapped propagator."""
         self.wrapped.inject(carrier, context, setter)
 
     @property
     def fields(self) -> "set[str]":
+        """Header names the wrapped propagator uses."""
         return self.wrapped.fields
 
 
@@ -251,6 +268,14 @@ class InboundTraceContextMiddleware:
     """
 
     def __init__(self, app: ASGIApp, *, trust: TrustPredicate) -> None:
+        """
+        Initialize the ``InboundTraceContextMiddleware``.
+
+        Args:
+            app: The wrapped ASGI application.
+            trust: Predicate that receives the ASGI scope and returns whether its
+            trace context may be honoured.
+        """
         self.app = app
         self.trust = trust
 

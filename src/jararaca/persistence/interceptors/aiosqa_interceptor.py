@@ -111,6 +111,21 @@ Alias for `providing_session` to maintain backward compatibility.
 async def providing_new_session(
     connection_name: str | None = None,
 ) -> AsyncGenerator[AsyncSession, None]:
+    """
+    Async context manager that always opens a new session and transaction.
+
+    The new session is bound to the same engine as the one managed by the current
+    session manager and is made available in the context for the duration of the
+    block. The transaction is committed on normal exit and rolled back if an
+    exception is raised.
+
+    Args:
+        connection_name: Name of the connection. Defaults to the current default
+            connection name.
+
+    Yields:
+        The newly created `AsyncSession`.
+    """
     with start_span(
         name="Providing Session for connection",
         attributes={
@@ -154,6 +169,16 @@ async def providing_new_or_current_session(
 
 
 def use_session(connection_name: str | None = None) -> AsyncSession:
+    """
+    Returns the session provided in the current context for a connection.
+
+    Args:
+        connection_name: Name of the connection. Defaults to the current default
+            connection name.
+
+    Raises:
+        ValueError: If no session is available for the connection.
+    """
     connection_name = ensure_name(connection_name)
     current_map = ctx_session_map.get({})
     if connection_name not in current_map:
@@ -169,6 +194,20 @@ def providing_transaction(
     tx: AsyncSessionTransaction,
     connection_name: str | None = None,
 ) -> Generator[None, Any, None]:
+    """
+    Context manager that provides the given transaction for a connection.
+
+    The session already present in the context for the connection is kept and
+    paired with `tx` while the block runs.
+
+    Args:
+        tx: The transaction to provide.
+        connection_name: Name of the connection. Defaults to the current default
+            connection name.
+
+    Raises:
+        ValueError: If no session exists in the context for the connection.
+    """
     connection_name = ensure_name(connection_name)
 
     current_map = ctx_session_map.get({})
@@ -181,6 +220,16 @@ def providing_transaction(
 
 
 def use_transaction(connection_name: str | None = None) -> AsyncSessionTransaction:
+    """
+    Returns the transaction provided in the current context for a connection.
+
+    Args:
+        connection_name: Name of the connection. Looked up as given, without
+            resolving the default connection name.
+
+    Raises:
+        ValueError: If no transaction is available for the connection.
+    """
     current_map = ctx_session_map.get({})
     if connection_name not in current_map:
         raise ValueError(f"Transaction not found for connection {connection_name}")
@@ -189,6 +238,16 @@ def use_transaction(connection_name: str | None = None) -> AsyncSessionTransacti
 
 
 class AIOSQAConfig:
+    """
+    Configuration for `AIOSqlAlchemySessionInterceptor`.
+
+    Attributes:
+        url: Database URL or an already created `AsyncEngine`.
+        connection_name: Name under which the session is registered.
+        inject_default: Whether a session is injected by default in entrypoints
+            that do not override the persistence metadata.
+    """
+
     url: str | AsyncEngine
     connection_name: str
     inject_default: bool
@@ -199,14 +258,43 @@ class AIOSQAConfig:
         connection_name: str = DEFAULT_CONNECTION_NAME,
         inject_default: bool = True,
     ):
+        """
+        Initialize the ``AIOSQAConfig``.
+
+        Args:
+            url: Database URL or an already created `AsyncEngine`.
+            connection_name: Name under which the session is registered.
+            inject_default: Whether to inject a session by default.
+        """
         self.url = url
         self.connection_name = connection_name
         self.inject_default = inject_default
 
 
 class AIOSqlAlchemySessionInterceptor(AppInterceptor, SessionManager):
+    """
+    App interceptor that provides an async SQLAlchemy session per transaction.
+
+    For each app transaction it opens a session and a transaction, makes them
+    available through `use_session` / `use_transaction`, commits on success and
+    rolls back on error. It also acts as the `SessionManager` used to spawn new
+    sessions (e.g. by `providing_new_session`).
+
+    Example::
+
+        AIOSqlAlchemySessionInterceptor(
+            AIOSQAConfig(url="postgresql+asyncpg://user:pass@localhost/db")
+        )
+    """
 
     def __init__(self, config: AIOSQAConfig):
+        """
+        Initialize the ``AIOSqlAlchemySessionInterceptor``.
+
+        Args:
+            config: The connection configuration. The engine is created from the
+                URL when a string is given, otherwise the engine is used as is.
+        """
         self.config = config
         self.engine = (
             create_async_engine(self.config.url)
@@ -220,6 +308,15 @@ class AIOSqlAlchemySessionInterceptor(AppInterceptor, SessionManager):
     async def intercept(
         self, app_context: AppTransactionContext
     ) -> AsyncGenerator[None, None]:
+        """
+        Wraps an app transaction with a session and a database transaction.
+
+        Skips session creation when the persistence metadata for the connection
+        disables injection. Commits on success and rolls back on any exception.
+
+        Args:
+            app_context: The context of the app transaction being intercepted.
+        """
 
         with providing_session_manager(self):
             uses_connection_metadata = get_metadata_value(
@@ -259,6 +356,13 @@ class AIOSqlAlchemySessionInterceptor(AppInterceptor, SessionManager):
                                 ctx_default_connection_name.reset(token)
 
     def spawn_session(self, connection_name: str | None = None) -> AsyncSession:
+        """
+        Creates a new, not yet started, session from this interceptor's engine.
+
+        Args:
+            connection_name: Name of the connection (resolved but not otherwise
+                used, as the interceptor manages a single engine).
+        """
         connection_name = ensure_name(connection_name)
         session = self.sessionmaker()
         return session

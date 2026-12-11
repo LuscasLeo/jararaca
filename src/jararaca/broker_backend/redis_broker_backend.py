@@ -67,6 +67,17 @@ return 0
 
 
 class RedisMessageBrokerBackend(MessageBrokerBackend):
+    """Redis implementation of ``MessageBrokerBackend``.
+
+    Stores scheduler state in Redis: the last dispatch and execution timestamps of each
+    scheduled action, in-execution markers, the sorted set of delayed messages and the
+    beat lock that makes sure only one beat worker dispatches a cycle.
+
+    Example::
+
+        backend = RedisMessageBrokerBackend("redis://localhost:6379/0")
+    """
+
     def __init__(
         self,
         url: str,
@@ -75,6 +86,17 @@ class RedisMessageBrokerBackend(MessageBrokerBackend):
         lock_ttl_seconds: float = DEFAULT_LOCK_TTL_SECONDS,
         lock_blocking_timeout_seconds: float = DEFAULT_LOCK_BLOCKING_TIMEOUT_SECONDS,
     ) -> None:
+        """Create the backend and its Redis client.
+
+        Args:
+            url: Redis connection URL, passed to ``redis.asyncio.Redis.from_url``.
+            delayed_messages_batch_size: Maximum number of due delayed messages claimed
+                by a single dequeue.
+            lock_ttl_seconds: TTL of the beat lock, so a dead holder cannot block the
+                others forever.
+            lock_blocking_timeout_seconds: How long ``lock`` waits for the beat lock
+                before raising ``BrokerBackendLockNotAcquired``.
+        """
         self.redis = redis.asyncio.Redis.from_url(url)
         self.last_dispatch_time_key = "last_dispatch_time:{action_name}"
         self.last_execution_time_key = "last_execution_time:{action_name}"
@@ -133,6 +155,7 @@ class RedisMessageBrokerBackend(MessageBrokerBackend):
                 logger.warning("Failed to release beat lock: %s", release_error)
 
     async def get_last_dispatch_time(self, action_name: str) -> int | None:
+        """Return the last dispatch timestamp of a scheduled action, or None if never dispatched."""
 
         key = self.last_dispatch_time_key.format(action_name=action_name)
         last_execution_time = await self.redis.get(key)
@@ -141,10 +164,12 @@ class RedisMessageBrokerBackend(MessageBrokerBackend):
         return int(last_execution_time)
 
     async def set_last_dispatch_time(self, action_name: str, timestamp: int) -> None:
+        """Store the last dispatch timestamp of a scheduled action."""
         key = self.last_dispatch_time_key.format(action_name=action_name)
         await self.redis.set(key, timestamp)
 
     async def get_last_execution_time(self, action_name: str) -> int | None:
+        """Return the last execution timestamp of a scheduled action, or None if it never ran."""
         key = self.last_execution_time_key.format(action_name=action_name)
         last_execution_time = await self.redis.get(key)
         if last_execution_time is None:
@@ -152,10 +177,15 @@ class RedisMessageBrokerBackend(MessageBrokerBackend):
         return int(last_execution_time)
 
     async def set_last_execution_time(self, action_name: str, timestamp: int) -> None:
+        """Store the last execution timestamp of a scheduled action."""
         key = self.last_execution_time_key.format(action_name=action_name)
         await self.redis.set(key, timestamp)
 
     async def get_in_execution_count(self, action_name: str) -> int:
+        """Return how many executions of a scheduled action are currently in progress.
+
+        The count is the number of live ``in_execution`` marker keys for the action.
+        """
         key = self.execution_indicator_key.format(
             action_name=action_name, timestamp="*"
         )

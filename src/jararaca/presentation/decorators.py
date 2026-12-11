@@ -83,6 +83,22 @@ def _router_kwargs_inheriting(
 
 
 class RestController(StackableDecorator):
+    """
+    Class decorator that turns a class into an HTTP controller.
+
+    Methods decorated with :class:`Get`, :class:`Post`, :class:`Put`,
+    :class:`Delete`, :class:`Patch` or ``WebSocketEndpoint`` become routes of a
+    FastAPI router mounted under ``path``. Middlewares and dependencies declared
+    with :class:`UseMiddleware` and :class:`UseDependency` are applied to the routes.
+
+    Example::
+
+        @RestController("/users")
+        class UsersController:
+            @Get("/{user_id}")
+            async def get_user(self, user_id: int) -> User: ...
+    """
+
     REST_CONTROLLER_ATTR = "__rest_controller__"
 
     def __init__(
@@ -95,6 +111,20 @@ class RestController(StackableDecorator):
         class_inherits_decorators: bool = True,
         methods_inherit_decorators: bool = True,
     ) -> None:
+        """
+        Initialize the ``RestController``.
+
+        Args:
+            path: Path prefix of every route of the controller.
+            options: Extra options forwarded to the ``APIRouter`` (tags, responses...).
+            middlewares: Middleware types applied to every route of the controller.
+            router_factory: Custom router factory; when ``None`` the built-in one is
+                installed by :meth:`post_decorated`.
+            class_inherits_decorators: Whether ``UseMiddleware``/``UseDependency``
+                declared on base classes also apply.
+            methods_inherit_decorators: Whether route decorators of overridden methods
+                in base classes are inherited.
+        """
         self.path = path
         self.options = options
         self.router_factory = router_factory
@@ -105,6 +135,12 @@ class RestController(StackableDecorator):
     def get_router_factory(
         self,
     ) -> RouterFactory:
+        """
+        Return the router factory of this controller.
+
+        Raises:
+            Exception: If the factory is not set, i.e. the decorator was not applied.
+        """
         if self.router_factory is None:
             raise Exception("Router factory is not set")
         return self.router_factory
@@ -136,6 +172,16 @@ class RestController(StackableDecorator):
             target.include_router(factory(lifecycle, instance))
 
     def post_decorated(self, subject: FUNC_OR_TYPE_T) -> None:
+        """
+        Install the router factory for the decorated class.
+
+        The factory builds an ``APIRouter`` with the controller and method level
+        middlewares and dependencies and one route per HTTP/WebSocket mapped method.
+
+        Args:
+            subject: The decorated class; anything else fails an assertion when the
+                factory runs.
+        """
 
         def router_factory(
             lifecycle: AppLifecycle,
@@ -307,6 +353,14 @@ class HttpMapping(StackableDecorator):
 
 
 class Post(HttpMapping):
+    """
+    Maps a controller method to an HTTP POST route.
+
+    Example::
+
+        @Post("/items/{item_id}")
+        async def handler(self, item_id: int) -> Item: ...
+    """
 
     def __init__(
         self,
@@ -314,10 +368,27 @@ class Post(HttpMapping):
         options: Options | None = None,
         response_type: ResponseType | None = None,
     ) -> None:
+        """
+        Initialize the ``Post``.
+
+        Args:
+            path: Route path, relative to the controller path.
+            options: Extra keyword options forwarded to the router when registering
+                the route.
+            response_type: Hint of the response type, used by client generators.
+        """
         super().__init__("POST", path, options, response_type)
 
 
 class Get(HttpMapping):
+    """
+    Maps a controller method to an HTTP GET route.
+
+    Example::
+
+        @Get("/items/{item_id}")
+        async def handler(self, item_id: int) -> Item: ...
+    """
 
     def __init__(
         self,
@@ -325,10 +396,27 @@ class Get(HttpMapping):
         options: Options | None = None,
         response_type: ResponseType | None = None,
     ) -> None:
+        """
+        Initialize the ``Get``.
+
+        Args:
+            path: Route path, relative to the controller path.
+            options: Extra keyword options forwarded to the router when registering
+                the route.
+            response_type: Hint of the response type, used by client generators.
+        """
         super().__init__("GET", path, options, response_type)
 
 
 class Put(HttpMapping):
+    """
+    Maps a controller method to an HTTP PUT route.
+
+    Example::
+
+        @Put("/items/{item_id}")
+        async def handler(self, item_id: int) -> Item: ...
+    """
 
     def __init__(
         self,
@@ -336,10 +424,27 @@ class Put(HttpMapping):
         options: Options | None = None,
         response_type: ResponseType | None = None,
     ) -> None:
+        """
+        Initialize the ``Put``.
+
+        Args:
+            path: Route path, relative to the controller path.
+            options: Extra keyword options forwarded to the router when registering
+                the route.
+            response_type: Hint of the response type, used by client generators.
+        """
         super().__init__("PUT", path, options, response_type)
 
 
 class Delete(HttpMapping):
+    """
+    Maps a controller method to an HTTP DELETE route.
+
+    Example::
+
+        @Delete("/items/{item_id}")
+        async def handler(self, item_id: int) -> Item: ...
+    """
 
     def __init__(
         self,
@@ -347,10 +452,27 @@ class Delete(HttpMapping):
         options: Options | None = None,
         response_type: ResponseType | None = None,
     ) -> None:
+        """
+        Initialize the ``Delete``.
+
+        Args:
+            path: Route path, relative to the controller path.
+            options: Extra keyword options forwarded to the router when registering
+                the route.
+            response_type: Hint of the response type, used by client generators.
+        """
         super().__init__("DELETE", path, options, response_type)
 
 
 class Patch(HttpMapping):
+    """
+    Maps a controller method to an HTTP PATCH route.
+
+    Example::
+
+        @Patch("/items/{item_id}")
+        async def handler(self, item_id: int) -> Item: ...
+    """
 
     def __init__(
         self,
@@ -358,18 +480,54 @@ class Patch(HttpMapping):
         options: Options | None = None,
         response_type: ResponseType | None = None,
     ) -> None:
+        """
+        Initialize the ``Patch``.
+
+        Args:
+            path: Route path, relative to the controller path.
+            options: Extra keyword options forwarded to the router when registering
+                the route.
+            response_type: Hint of the response type, used by client generators.
+        """
         super().__init__("PATCH", path, options, response_type)
 
 
 class UseMiddleware(StackableDecorator):
+    """
+    Decorator that applies an :class:`HttpMiddleware` to a controller class or method.
+
+    The middleware type is resolved from the container and its ``intercept``
+    method is used as a FastAPI dependency.
+    """
 
     def __init__(self, middleware: type[HttpMiddleware]) -> None:
+        """
+        Initialize the ``UseMiddleware``.
+
+        Args:
+            middleware: The middleware type, resolved from the container.
+        """
         self.middleware = middleware
 
 
 class UseDependency(StackableDecorator):
+    """
+    Decorator that adds a FastAPI dependency to a controller class or method.
+
+    Example::
+
+        @UseDependency(require_api_key)
+        @Get("/")
+        async def handler(self) -> None: ...
+    """
 
     def __init__(self, dependency: Any) -> None:
+        """
+        Initialize the ``UseDependency``.
+
+        Args:
+            dependency: The callable resolved with ``fastapi.Depends`` for the routes.
+        """
         self.dependency = dependency
 
 

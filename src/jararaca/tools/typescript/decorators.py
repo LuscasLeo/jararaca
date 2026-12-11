@@ -35,7 +35,9 @@ class MutationEndpoint(StackableDecorator):
     Decorator to mark a endpoint function as a mutation endpoint for Typescript generation.
     """
 
-    def __init__(self) -> None: ...
+    def __init__(self) -> None:
+        """Create the decorator; it takes no arguments."""
+        ...
 
     @staticmethod
     def is_mutation(func: Any) -> bool:
@@ -57,7 +59,7 @@ class SplitInputOutput(StackableDecorator):
     """
 
     def __init__(self) -> None:
-        pass
+        """Create the decorator; it takes no arguments."""
 
     @staticmethod
     def is_split_model(cls_type: type) -> bool:
@@ -88,7 +90,7 @@ class ExposeType:
     _exposed_types: set[type] = set()
 
     def __init__(self) -> None:
-        pass
+        """Create the decorator; it takes no arguments."""
 
     def __call__(self, cls: type[BASEMODEL_T]) -> type[BASEMODEL_T]:
         """

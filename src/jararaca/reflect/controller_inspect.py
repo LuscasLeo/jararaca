@@ -13,6 +13,7 @@ from jararaca.reflect.metadata import SetMetadata, TransactionMetadata
 
 @dataclass(frozen=True)
 class ControllerReflect:
+    """Reflection data of a controller class: the class and its metadata by key."""
 
     controller_class: Type[Any]
     metadata: Mapping[str, TransactionMetadata]
@@ -20,6 +21,15 @@ class ControllerReflect:
 
 @dataclass(frozen=True)
 class ControllerMemberReflect:
+    """Reflection data of a controller member (method).
+
+    Attributes:
+        controller_reflect: Reflection of the controller that owns the member.
+        member_function: The member function itself.
+        metadata: Metadata of the member by key (including metadata inherited from the
+            controller).
+    """
+
     controller_reflect: ControllerReflect
     member_function: Callable[..., Any]
     metadata: Mapping[str, TransactionMetadata]

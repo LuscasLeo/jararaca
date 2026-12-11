@@ -18,6 +18,7 @@ from jararaca import BaseEntity
 FILTER_SORT_ENTITY_ATTR_MAP = dict[
     str, InstrumentedAttribute[str | int | datetime | date | UUID | None]
 ]
+"""Mapping from the field names accepted from clients to entity attributes."""
 
 
 STRING_OPERATORS = Literal[
@@ -45,11 +46,22 @@ NUMBER_OPERATORS = Literal[
 
 
 class SortModel(BaseModel):
+    """A sort requested by a client: the field name and the direction."""
+
     field: str
     direction: Literal["asc", "desc"]
 
 
 class FilterModel(BaseModel):
+    """
+    A filter requested by a client.
+
+    Attributes:
+        field: Name of the field to filter, as registered in the allowed filters.
+        operator: The comparison operator; the valid ones depend on the field type.
+        value: The value (or values, for ``isAnyOf``) to compare against.
+    """
+
     field: str
     operator: Union[
         STRING_OPERATORS, DATE_DATETIME_OPERATORS, BOOLEAN_OPERATORS, NUMBER_OPERATORS
@@ -70,6 +82,13 @@ class InvalidFilterError(HTTPException, ValueError):
     """
 
     def __init__(self, detail: str, status_code: int = 422) -> None:
+        """
+        Initialize the ``InvalidFilterError``.
+
+        Args:
+            detail: Message describing why the filter cannot be applied.
+            status_code: HTTP status code of the response. Defaults to 422.
+        """
         HTTPException.__init__(self, status_code=status_code, detail=detail)
         ValueError.__init__(self, detail)
 
@@ -91,15 +110,45 @@ def _parse_uuid(raw: str, field_name: str) -> UUID:
 
 
 class FilterRuleApplier:
+    """
+    Applies client-provided `FilterModel` rules to a SQLAlchemy `Select`.
+
+    Only fields registered in the allowed filters can be used. Supported operators
+    depend on the column Python type (str, date/datetime, bool, int and UUID).
+    """
+
     def __init__(
         self,
         allowed_filters: FILTER_SORT_ENTITY_ATTR_MAP,
     ):
+        """
+        Initialize the ``FilterRuleApplier``.
+
+        Args:
+            allowed_filters: Mapping from filterable field names to entity attributes.
+        """
         self.allowed_filters = allowed_filters
 
     def create_query_for_filter(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], filter: FilterModel
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """
+        Applies a single filter to the query.
+
+        An empty value means no filtering (except for operators that take no value).
+
+        Args:
+            query: The query to filter.
+            filter: The filter to apply.
+
+        Returns:
+            The query with the filter applied.
+
+        Raises:
+            InvalidFilterError: If the field is not allowed, or the operator or
+                value is invalid for the field type.
+            ValueError: If the column type is not supported (server misconfiguration).
+        """
         field = self.allowed_filters.get(filter.field)
         if field is None:
             raise InvalidFilterError(f"Unsupported field: {filter.field}")
@@ -279,19 +328,39 @@ class FilterRuleApplier:
     def create_query_for_filter_list(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], filters: list[FilterModel]
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """
+        Applies every filter of the list to the query, in order.
+
+        Raises:
+            InvalidFilterError: If any filter cannot be applied.
+        """
         return reduce(lambda q, f: self.create_query_for_filter(q, f), filters, query)
 
 
 class SortRuleApplier:
+    """Applies client-provided `SortModel` rules to a SQLAlchemy `Select`."""
+
     def __init__(
         self,
         allowed_sorts: FILTER_SORT_ENTITY_ATTR_MAP,
     ):
+        """
+        Initialize the ``SortRuleApplier``.
+
+        Args:
+            allowed_sorts: Mapping from sortable field names to entity attributes.
+        """
         self.allowed_sorts = allowed_sorts
 
     def create_query_for_sorting(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], sort: SortModel
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """
+        Appends an ORDER BY clause for a single sort.
+
+        Raises:
+            InvalidSortError: If the field is not in the allowed sorts.
+        """
         field = self.allowed_sorts.get(sort.field)
         if field is None:
             raise InvalidSortError(f"Unsupported field: {sort.field}")
@@ -300,15 +369,41 @@ class SortRuleApplier:
     def create_query_for_sorting_list(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], sorts: list[SortModel]
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """
+        Appends ORDER BY clauses for every sort of the list, in order.
+
+        Raises:
+            InvalidSortError: If any field is not in the allowed sorts.
+        """
         return reduce(lambda q, s: self.create_query_for_sorting(q, s), sorts, query)
 
 
 class SortFilterRunner:
+    """
+    Facade combining a `FilterRuleApplier` and a `SortRuleApplier`.
+
+    Example::
+
+        runner = SortFilterRunner(
+            allowed_filters={"name": User.name},
+            allowed_sorts={"name": User.name},
+        )
+        query = runner.create_query_for_filter_list(select(User), filters)
+        query = runner.create_query_for_sorting_list(query, sorts)
+    """
+
     def __init__(
         self,
         allowed_filters: FILTER_SORT_ENTITY_ATTR_MAP,
         allowed_sorts: FILTER_SORT_ENTITY_ATTR_MAP,
     ):
+        """
+        Initialize the ``SortFilterRunner``.
+
+        Args:
+            allowed_filters: Mapping from filterable field names to entity attributes.
+            allowed_sorts: Mapping from sortable field names to entity attributes.
+        """
         self.allowed_filters = allowed_filters
         self.allowed_sorts = allowed_sorts
         self.filter_rule_applier = FilterRuleApplier(allowed_filters)
@@ -317,21 +412,25 @@ class SortFilterRunner:
     def create_query_for_filter(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], filter: FilterModel
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """Applies a single filter; see `FilterRuleApplier.create_query_for_filter`."""
         return self.filter_rule_applier.create_query_for_filter(query, filter)
 
     def create_query_for_filter_list(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], filters: list[FilterModel]
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """Applies a list of filters; see `FilterRuleApplier`."""
         return self.filter_rule_applier.create_query_for_filter_list(query, filters)
 
     def create_query_for_sorting(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], sort: SortModel
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """Applies a single sort; see `SortRuleApplier.create_query_for_sorting`."""
         return self.sort_rule_applier.create_query_for_sorting(query, sort)
 
     def create_query_for_sorting_list(
         self, query: Select[Tuple[INHERITS_BASE_ENTITY]], sorts: list[SortModel]
     ) -> Select[Tuple[INHERITS_BASE_ENTITY]]:
+        """Applies a list of sorts; see `SortRuleApplier`."""
         return self.sort_rule_applier.create_query_for_sorting_list(query, sorts)
 
 

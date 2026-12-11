@@ -37,83 +37,201 @@ class TimeoutException(Exception):
 
 
 class HttpMapping(StackableDecorator):
+    """Base decorator that maps a client method to an HTTP method and path.
+
+    Prefer the specific subclasses (``HttpGet``, ``HttpPost``, ...).
+    """
 
     def __init__(self, method: str, path: str, success_statuses: Iterable[int] = [200]):
+        """Initialize the instance.
+
+        Args:
+            method: HTTP method name.
+            path: Route path, relative to the ``RestClient`` base path. ``:name``
+                segments are replaced by ``PathParam`` values.
+            success_statuses: Status codes considered a success; any other status goes
+                through the error handlers.
+        """
         self.method = method
         self.path = path
         self.success_statuses = success_statuses
 
     @classmethod
     def decorator_key(cls) -> Any:
+        """Group all mapping subclasses under ``HttpMapping`` when stacking decorators."""
         return HttpMapping
 
 
 class Post(HttpMapping):
+    """Maps a client method to an HTTP POST request.
+
+    Args:
+        path: Route path, relative to the ``RestClient`` base path.
+    """
 
     def __init__(self, path: str):
+        """Initialize the instance.
+
+        Args:
+            path: Route path, relative to the ``RestClient`` base path.
+        """
         super().__init__("POST", path)
 
 
 class Get(HttpMapping):
+    """Maps a client method to an HTTP GET request.
+
+    Args:
+        path: Route path, relative to the ``RestClient`` base path.
+    """
 
     def __init__(self, path: str):
+        """Initialize the instance.
+
+        Args:
+            path: Route path, relative to the ``RestClient`` base path.
+        """
         super().__init__("GET", path)
 
 
 class Patch(HttpMapping):
+    """Maps a client method to an HTTP PATCH request.
+
+    Args:
+        path: Route path, relative to the ``RestClient`` base path.
+    """
 
     def __init__(self, path: str):
+        """Initialize the instance.
+
+        Args:
+            path: Route path, relative to the ``RestClient`` base path.
+        """
         super().__init__("PATCH", path)
 
 
 class Put(HttpMapping):
+    """Maps a client method to an HTTP PUT request.
+
+    Args:
+        path: Route path, relative to the ``RestClient`` base path.
+    """
 
     def __init__(self, path: str):
+        """Initialize the instance.
+
+        Args:
+            path: Route path, relative to the ``RestClient`` base path.
+        """
         super().__init__("PUT", path)
 
 
 class Delete(HttpMapping):
+    """Maps a client method to an HTTP DELETE request.
+
+    Args:
+        path: Route path, relative to the ``RestClient`` base path.
+    """
 
     def __init__(self, path: str):
+        """Initialize the instance.
+
+        Args:
+            path: Route path, relative to the ``RestClient`` base path.
+        """
         super().__init__("DELETE", path)
 
 
 class RequestAttribute(StackableDecorator):
+    """Base decorator that maps a client method parameter to a part of the request.
+
+    Prefer the specific subclasses (``Query``, ``Header``, ``Body``, ``PathParam``,
+    ``FormData`` and ``File``).
+    """
 
     def __init__(
         self,
         attribute_type: Literal["query", "header", "body", "param", "form", "file"],
         name: str,
     ):
+        """Initialize the instance.
+
+        Args:
+            attribute_type: Part of the request the parameter feeds.
+            name: Name of the method parameter (and of the query, header or path key).
+        """
         self.attribute_type = attribute_type
         self.name = name
 
     @classmethod
     def decorator_key(cls) -> Any:
+        """Group all attribute subclasses under ``RequestAttribute`` when stacking decorators."""
         return RequestAttribute
 
 
 class Query(RequestAttribute):
+    """Maps a client method parameter to a query string parameter.
+
+    Args:
+        name: Query parameter name, which is also the method parameter name.
+    """
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Query parameter name, which is also the method parameter name.
+        """
         super().__init__("query", name)
 
 
 class Header(RequestAttribute):
+    """Maps a client method parameter to a request header.
+
+    Args:
+        name: Header name, which is also the method parameter name.
+    """
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Header name, which is also the method parameter name.
+        """
         super().__init__("header", name)
 
 
 class Body(RequestAttribute):
+    """Maps a client method parameter to the request body.
+
+    The value may be a Pydantic model or dict (sent as JSON), ``bytes`` or ``str``.
+
+    Args:
+        name: Name of the method parameter.
+    """
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Name of the method parameter.
+        """
         super().__init__("body", name)
 
 
 class PathParam(RequestAttribute):
+    """Maps a client method parameter to a ``:name`` segment of the route path.
+
+    Args:
+        name: Placeholder name in the path, which is also the method parameter name.
+    """
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Placeholder name in the path, which is also the method parameter name.
+        """
         super().__init__("param", name)
 
 
@@ -121,6 +239,11 @@ class FormData(RequestAttribute):
     """Decorator for form data parameters"""
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Name of the method parameter holding the form field.
+        """
         super().__init__("form", name)
 
 
@@ -128,6 +251,11 @@ class File(RequestAttribute):
     """Decorator for file upload parameters"""
 
     def __init__(self, name: str):
+        """Initialize the instance.
+
+        Args:
+            name: Name of the method parameter holding the file.
+        """
         super().__init__("file", name)
 
 
@@ -137,6 +265,11 @@ class Timeout:
     TIMEOUT_ATTR = "__request_timeout__"
 
     def __init__(self, seconds: float):
+        """Initialize the instance.
+
+        Args:
+            seconds: Timeout of the request in seconds.
+        """
         self.seconds = seconds
 
     def __call__(self, func: DECORATED_FUNC) -> DECORATED_FUNC:
@@ -145,6 +278,7 @@ class Timeout:
 
     @staticmethod
     def get(func: FUNC_T) -> Optional["Timeout"]:
+        """Return the ``Timeout`` applied to ``func``, or None."""
         return getattr(func, Timeout.TIMEOUT_ATTR, None)
 
 
@@ -157,6 +291,14 @@ class RPCRetryPolicy:
         backoff_factor: float = 1.0,
         retry_on_status_codes: Optional[list[int]] = None,
     ):
+        """Initialize the instance.
+
+        Args:
+            max_attempts: Maximum number of attempts, including the first one.
+            backoff_factor: Seconds multiplied by ``2 ** attempt`` between attempts.
+            retry_on_status_codes: Status codes that trigger a retry; defaults to
+                500, 502, 503 and 504.
+        """
         self.max_attempts = max_attempts
         self.backoff_factor = backoff_factor
         self.retry_on_status_codes = retry_on_status_codes or [500, 502, 503, 504]
@@ -168,6 +310,11 @@ class Retry:
     RETRY_ATTR = "__request_retry__"
 
     def __init__(self, config: RPCRetryPolicy):
+        """Initialize the instance.
+
+        Args:
+            config: Retry policy applied to the decorated method.
+        """
         self.config = config
 
     def __call__(self, func: DECORATED_FUNC) -> DECORATED_FUNC:
@@ -176,6 +323,7 @@ class Retry:
 
     @staticmethod
     def get(func: FUNC_T) -> Optional["Retry"]:
+        """Return the ``Retry`` applied to ``func``, or None."""
         return getattr(func, Retry.RETRY_ATTR, None)
 
 
@@ -185,6 +333,11 @@ class ContentType:
     CONTENT_TYPE_ATTR = "__content_type__"
 
     def __init__(self, content_type: str):
+        """Initialize the instance.
+
+        Args:
+            content_type: Value of the ``Content-Type`` header to send.
+        """
         self.content_type = content_type
 
     def __call__(self, func: DECORATED_FUNC) -> DECORATED_FUNC:
@@ -193,6 +346,7 @@ class ContentType:
 
     @staticmethod
     def get(func: FUNC_T) -> Optional["ContentType"]:
+        """Return the ``ContentType`` applied to ``func``, or None."""
         return getattr(func, ContentType.CONTENT_TYPE_ATTR, None)
 
 
@@ -201,13 +355,17 @@ class ResponseMiddleware(Protocol):
 
     def on_response(
         self, request: "HttpRPCRequest", response: "HttpRPCResponse"
-    ) -> "HttpRPCResponse": ...
+    ) -> "HttpRPCResponse":
+        """Called with the request and response; returns the response to use."""
+        ...
 
 
 class RequestHook(Protocol):
     """Protocol for request hooks"""
 
-    def before_request(self, request: "HttpRPCRequest") -> "HttpRPCRequest": ...
+    def before_request(self, request: "HttpRPCRequest") -> "HttpRPCRequest":
+        """Called with the request before the middlewares; returns the request to send."""
+        ...
 
 
 class ResponseHook(Protocol):
@@ -215,12 +373,30 @@ class ResponseHook(Protocol):
 
     def after_response(
         self, request: "HttpRPCRequest", response: "HttpRPCResponse"
-    ) -> "HttpRPCResponse": ...
+    ) -> "HttpRPCResponse":
+        """Called with the request and response after the response middlewares; returns the response."""
+        ...
 
 
 class RestClient(StackableDecorator):
+    """Class decorator that marks a class as an HTTP client definition.
+
+    Use it with ``HttpRpcClientBuilder.build`` to get a working client.
+
+    Example::
+
+        @RestClient("/users")
+        class UsersClient:
+            @HttpGet("/")
+            async def list_users(self) -> UserList: ...
+    """
 
     def __init__(self, base_path: str) -> None:
+        """Initialize the instance.
+
+        Args:
+            base_path: Path prepended to every route of the client.
+        """
         self.base_path = base_path
 
 
@@ -245,18 +421,44 @@ class HttpRPCRequest:
 
 
 class RPCRequestNetworkError(Exception):
+    """Raised when a request fails with a network error.
+
+    Attributes:
+        request: The request that failed.
+        backend_request: The request object of the underlying backend.
+    """
 
     def __init__(self, request: HttpRPCRequest, backend_request: Any):
+        """Initialize the instance.
+
+        Args:
+            request: The request that failed.
+            backend_request: The request object of the underlying backend.
+        """
         self.request = request
         self.backend_request = backend_request
         super().__init__("Network error")
 
 
 class RPCUnhandleError(Exception):
+    """Raised when the response status is not a success and no error handler matches it.
+
+    Attributes:
+        request: The request that was sent.
+        response: The response received.
+        backend: The response object of the underlying backend.
+    """
 
     def __init__(
         self, request: HttpRPCRequest, response: HttpRPCResponse, backend_response: Any
     ):
+        """Initialize the instance.
+
+        Args:
+            request: The request that was sent.
+            response: The response received.
+            backend_response: The response object of the underlying backend.
+        """
         self.request = request
         self.response = response
         self.backend = backend_response
@@ -269,15 +471,42 @@ class HandleHttpErrorCallback(Protocol):
 
 
 class GlobalHttpErrorHandler(StackableDecorator):
+    """Class decorator that handles an HTTP error status for every route of a client.
+
+    The callback receives the request and response and its return value becomes the
+    result of the call. Route handlers (``RouteHttpErrorHandler``) are checked first.
+
+    Example::
+
+        @GlobalHttpErrorHandler(404, lambda request, response: None)
+        @RestClient("/users")
+        class UsersClient: ...
+    """
 
     def __init__(self, status_code: int, callback: HandleHttpErrorCallback):
+        """Initialize the instance.
+
+        Args:
+            status_code: HTTP status code handled by the callback.
+            callback: Called with the request and response when the status matches.
+        """
         self.status_code = status_code
         self.callback = callback
 
 
 class RouteHttpErrorHandler(StackableDecorator):
+    """Method decorator that handles an HTTP error status for a single route.
+
+    Route handlers take precedence over ``GlobalHttpErrorHandler``.
+    """
 
     def __init__(self, status_code: int, callback: HandleHttpErrorCallback):
+        """Initialize the instance.
+
+        Args:
+            status_code: HTTP status code handled by the callback.
+            callback: Called with the request and response when the status matches.
+        """
         self.status_code = status_code
         self.callback = callback
 
@@ -302,9 +531,11 @@ class AuthenticationMiddleware(RequestMiddleware):
     """Base class for authentication middleware"""
 
     def on_request(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Apply ``add_auth`` to the request."""
         return self.add_auth(request)
 
     def add_auth(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Add authentication data to the request; subclasses must implement it."""
         raise NotImplementedError
 
 
@@ -312,9 +543,15 @@ class BearerTokenAuth(AuthenticationMiddleware):
     """Bearer token authentication middleware"""
 
     def __init__(self, token: str):
+        """Initialize the instance.
+
+        Args:
+            token: The bearer token.
+        """
         self.token = token
 
     def add_auth(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Add the ``Authorization: Bearer`` header to the request."""
         request.headers.append(("Authorization", f"Bearer {self.token}"))
         return request
 
@@ -323,12 +560,19 @@ class BasicAuth(AuthenticationMiddleware):
     """Basic authentication middleware"""
 
     def __init__(self, username: str, password: str):
+        """Initialize the instance.
+
+        Args:
+            username: Username.
+            password: Password (the pair is stored base64 encoded).
+        """
         import base64
 
         credentials = base64.b64encode(f"{username}:{password}".encode()).decode()
         self.credentials = credentials
 
     def add_auth(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Add the ``Authorization: Basic`` header to the request."""
         request.headers.append(("Authorization", f"Basic {self.credentials}"))
         return request
 
@@ -337,10 +581,17 @@ class ApiKeyAuth(AuthenticationMiddleware):
     """API key authentication middleware"""
 
     def __init__(self, api_key: str, header_name: str = "X-API-Key"):
+        """Initialize the instance.
+
+        Args:
+            api_key: The API key value.
+            header_name: Header that carries the key.
+        """
         self.api_key = api_key
         self.header_name = header_name
 
     def add_auth(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Add the API key header to the request."""
         request.headers.append((self.header_name, self.api_key))
         return request
 
@@ -349,6 +600,11 @@ class CacheMiddleware(RequestMiddleware):
     """Simple in-memory cache middleware"""
 
     def __init__(self, ttl_seconds: int = 300):
+        """Initialize the instance.
+
+        Args:
+            ttl_seconds: How long a cached response stays valid.
+        """
         self.cache: Dict[str, tuple[Any, float]] = {}
         self.ttl_seconds = ttl_seconds
 
@@ -364,6 +620,10 @@ class CacheMiddleware(RequestMiddleware):
 
     def on_request(self, request: HttpRPCRequest) -> HttpRPCRequest:
         # Only cache GET requests
+        """Flag the request with a cached response when a fresh one exists.
+
+        Only GET requests are considered.
+        """
         if request.method == "GET":
             cache_key = self._cache_key(request)
             if cache_key in self.cache:
@@ -375,6 +635,23 @@ class CacheMiddleware(RequestMiddleware):
 
 
 class HttpRpcClientBuilder:
+    """Builds HTTP client instances from classes decorated with ``RestClient``.
+
+    The built client turns each method mapped with ``HttpGet``, ``HttpPost``, etc. into
+    a request sent through the backend, applying request hooks and middlewares, retry,
+    response middlewares and hooks, and error handlers.
+
+    Example::
+
+        @RestClient("/users")
+        class UsersClient:
+            @HttpGet("/:user_id")
+            @PathParam("user_id")
+            async def get_user(self, user_id: int) -> User: ...
+
+        backend = HTTPXHttpRPCAsyncBackend("https://api.example.com")
+        users = HttpRpcClientBuilder(backend).build(UsersClient)
+    """
 
     def __init__(
         self,
@@ -384,6 +661,15 @@ class HttpRpcClientBuilder:
         request_hooks: list[RequestHook] = [],
         response_hooks: list[ResponseHook] = [],
     ):
+        """Initialize the instance.
+
+        Args:
+            backend: Backend that sends the requests.
+            middlewares: Request middlewares, applied in order before sending.
+            response_middlewares: Response middlewares, applied in order after receiving.
+            request_hooks: Hooks called before the request middlewares.
+            response_hooks: Hooks called after the response middlewares.
+        """
         self._backend = backend
         self._middlewares = middlewares
         self._response_middlewares = response_middlewares
@@ -452,6 +738,18 @@ class HttpRpcClientBuilder:
         raise last_exception or Exception("Retry failed")
 
     def build(self, cls: type[T]) -> T:
+        """Build a client instance from a ``RestClient`` decorated class.
+
+        Returns an object whose methods perform the HTTP calls declared by the class. The
+        response is parsed into the annotated return type (a Pydantic model or ``bytes``);
+        otherwise the ``HttpRPCResponse`` is returned.
+
+        Args:
+            cls: Class decorated with ``RestClient``.
+
+        Raises:
+            ValueError: If the class is not decorated with ``RestClient``.
+        """
         rest_client = RestClient.get_last(cls)
 
         global_error_handlers = GlobalHttpErrorHandler.get(cls)

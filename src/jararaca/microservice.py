@@ -89,6 +89,14 @@ TransactionData = (
 
 @dataclass
 class AppTransactionContext:
+    """Describes the transaction (HTTP request, message, scheduled run) in progress.
+
+    Attributes:
+        transaction_data: Data of the transaction, which depends on its kind.
+        controller_member_reflect: Reflection of the controller member that
+            handles the transaction.
+    """
+
     transaction_data: TransactionData
     controller_member_reflect: ControllerMemberReflect
 
@@ -139,10 +147,22 @@ def provide_app_context(
 
 @runtime_checkable
 class AppInterceptor(Protocol):
+    """Protocol of an object that wraps every application transaction.
+
+    Interceptors are listed in ``Microservice.interceptors`` and are entered
+    around each HTTP request, message handling or scheduled run.
+    """
 
     def intercept(
         self, app_context: AppTransactionContext
-    ) -> AsyncContextManager[None]: ...
+    ) -> AsyncContextManager[None]:
+        """
+        Return an async context manager that wraps the given transaction.
+
+        Args:
+            app_context: Context of the transaction being intercepted.
+        """
+        ...
 
 
 class AppInterceptorWithLifecycle(Protocol):
@@ -161,6 +181,17 @@ def is_interceptor_with_lifecycle(
 
 @dataclass
 class Microservice:
+    """Declaration of an application: its providers, controllers and interceptors.
+
+    Attributes:
+        providers: Classes or ``ProviderSpec`` registered in the container.
+        controllers: Controller classes exposed by the application.
+        interceptors: Interceptors, or factories of them, that wrap every
+            transaction.
+        shutdown_event: Event used to request and observe a graceful shutdown.
+        startup_complete_event: Event set once the application finished starting.
+    """
+
     providers: list[type[Any] | ProviderSpec] = field(default_factory=list)
     controllers: list[type] = field(default_factory=list)
     interceptors: list[AppInterceptor | Callable[..., AppInterceptor]] = field(
@@ -214,12 +245,30 @@ def span_instantiation_vector(
 
 
 class Container:
+    """Dependency injection container of a ``Microservice``.
+
+    Instances are created lazily from the annotations of their constructors and
+    kept as singletons. A parameter annotated with ``Annotated[T, token]`` is
+    resolved by the token instead of by its type.
+    """
 
     def __init__(self, app: Microservice) -> None:
+        """
+        Initialize the ``Container``.
+
+        Args:
+            app: Application whose providers the container resolves.
+        """
         self.instances_map: dict[Any, Any] = {}
         self.app = app
 
     def fill_providers(self, after_interceptors: bool) -> None:
+        """Instantiate the app providers that belong to the given phase.
+
+        Args:
+            after_interceptors: Selects the providers whose ``after_interceptors``
+                flag equals this value. Plain classes count as False.
+        """
         for provider in (
             app
             for app in self.app.providers
@@ -295,6 +344,14 @@ class Container:
     def get_or_register_token_or_type(
         self, token_or_type: Type[T] | Token[T] | Callable[..., T]
     ) -> T:
+        """Return the instance bound to a type or token, creating it when missing.
+
+        Args:
+            token_or_type: A type, a ``Token`` or a factory callable.
+
+        Returns:
+            The registered instance, or a new one that is registered for later use.
+        """
 
         if token_or_type in self.instances_map:
             return cast(T, self.instances_map[token_or_type])
@@ -321,12 +378,15 @@ class Container:
         return cast(T, instance)
 
     def register(self, instance: Any, bind_to: Any) -> None:
+        """Bind ``instance`` to ``bind_to``, replacing any previous binding."""
         self.instances_map[bind_to] = instance
 
     def get_by_type(self, token: Type[T]) -> T:
+        """Return the instance bound to a type, creating it when missing."""
         return self.get_or_register_token_or_type(token)
 
     def get_by_token(self, token: Token[T]) -> T:
+        """Return the instance bound to a token, creating it when missing."""
         return self.get_or_register_token_or_type(token)
 
 
@@ -334,6 +394,11 @@ current_container_ctx = ContextVar[Container]("current_container")
 
 
 def use_current_container() -> Container:
+    """Return the container of the running application.
+
+    Raises:
+        LookupError: If no container has been provided in the current context.
+    """
     return current_container_ctx.get()
 
 

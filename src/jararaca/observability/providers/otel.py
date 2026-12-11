@@ -679,6 +679,12 @@ class CustomLoggingHandler(LoggingHandler):
 
 
 class OtelObservabilityProvider(ObservabilityProvider):
+    """Observability provider that exports traces, logs and metrics via OpenTelemetry.
+
+    The telemetry providers are created when the application starts and are
+    flushed and shut down when it stops. Use ``from_url`` to build one that
+    exports to an OTLP/HTTP endpoint.
+    """
 
     def __init__(
         self,
@@ -694,6 +700,21 @@ class OtelObservabilityProvider(ObservabilityProvider):
         attributes: Attributes | None = None,
         shutdown_flush_timeout_millis: int = 5000,
     ) -> None:
+        """
+        Initialize the ``OtelObservabilityProvider``.
+
+        Args:
+            app_name: Service name reported in the telemetry resource.
+            logs_exporter: Exporter of log records.
+            span_exporter: Exporter of spans.
+            meter_exporter: Exporter of metrics.
+            logging_handler_callback: Called with the OpenTelemetry logging handler
+            so it can be attached to loggers.
+            meter_export_interval: Interval between metric exports, in milliseconds.
+            attributes: Extra resource attributes.
+            shutdown_flush_timeout_millis: Time allowed to flush each provider on
+            shutdown, in milliseconds.
+        """
         self.app_name = app_name
         self.logs_exporter = logs_exporter
         self.span_exporter = span_exporter
@@ -707,6 +728,11 @@ class OtelObservabilityProvider(ObservabilityProvider):
 
     @property
     def message_bus_metrics(self) -> MessageBusMetrics:
+        """Metrics of the message bus.
+
+        Raises:
+            RuntimeError: If accessed before the provider was set up.
+        """
         if self.__message_bus_metrics is None:
             raise RuntimeError(
                 "MessageBusMetrics is not available outside of the app context"
@@ -717,6 +743,14 @@ class OtelObservabilityProvider(ObservabilityProvider):
     async def setup(
         self, app: Microservice, container: Container
     ) -> AsyncGenerator[None, None]:
+        """Configure tracing, logging and metrics for the lifetime of the app.
+
+        Buffered telemetry is flushed and the providers are shut down on exit.
+
+        Args:
+            app: The application being started.
+            container: Container of the application.
+        """
         ### Setup Resource
 
         resource = Resource(
@@ -833,6 +867,11 @@ class OtelObservabilityProvider(ObservabilityProvider):
     async def root_setup(
         self, app_context: AppTransactionContext
     ) -> AsyncGenerator[None, None]:
+        """Set up the root tracing context and message bus metrics of a transaction.
+
+        Args:
+            app_context: Context of the transaction.
+        """
         async with self.tracing_provider.root_setup(app_context):
             with provide_message_bus_metrics(self.message_bus_metrics):
                 yield
@@ -840,4 +879,9 @@ class OtelObservabilityProvider(ObservabilityProvider):
     def start_provider(
         self, app_context: AppTransactionContext
     ) -> TracingContextProvider:
+        """Return the tracing provider of the given transaction.
+
+        Args:
+            app_context: Context of the transaction.
+        """
         return self.tracing_provider.provide_provider(app_context)

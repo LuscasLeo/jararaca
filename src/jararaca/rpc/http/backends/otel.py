@@ -10,8 +10,13 @@ from jararaca.rpc.http.decorators import HttpRPCRequest, RequestMiddleware
 
 
 class TracedRequestMiddleware(RequestMiddleware):
+    """Request middleware that propagates the current OpenTelemetry context.
+
+    Injects the W3C baggage and trace context headers into outgoing requests.
+    """
 
     def on_request(self, request: HttpRPCRequest) -> HttpRPCRequest:
+        """Append the W3C baggage and trace context headers to the request."""
 
         span = trace.get_current_span()
 

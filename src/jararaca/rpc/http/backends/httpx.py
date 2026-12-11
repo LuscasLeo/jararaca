@@ -17,8 +17,21 @@ from jararaca.rpc.http.decorators import (
 
 
 class HTTPXHttpRPCAsyncBackend(HttpRPCAsyncBackend):
+    """``HttpRPCAsyncBackend`` implementation based on ``httpx``.
+
+    Example::
+
+        backend = HTTPXHttpRPCAsyncBackend(prefix_url="https://api.example.com")
+        client = HttpRpcClientBuilder(backend).build(MyClient)
+    """
 
     def __init__(self, prefix_url: str = "", default_timeout: float = 30.0):
+        """Initialize the instance.
+
+        Args:
+            prefix_url: URL joined (``urljoin``) with each request URL.
+            default_timeout: Timeout in seconds used when the request defines none.
+        """
         self.prefix_url = prefix_url
         self.default_timeout = default_timeout
 
@@ -26,6 +39,15 @@ class HTTPXHttpRPCAsyncBackend(HttpRPCAsyncBackend):
         self,
         request: HttpRPCRequest,
     ) -> HttpRPCResponse:
+        """Send the request with ``httpx`` and return the response.
+
+        Sends multipart data when the request has form data and files, form data alone, or the
+        raw body otherwise.
+
+        Raises:
+            TimeoutException: If the request times out.
+            RPCRequestNetworkError: On an ``httpx`` network error.
+        """
 
         start_time = time.time()
 

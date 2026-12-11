@@ -48,6 +48,22 @@ DEFAULT_CHANNEL_ID = get_env_str("JARARACA_MESSAGEBUS_CHANNEL_ID") or DEFAULT
 
 
 class MessageHandler(GenericStackableDecorator[AcceptableHandler]):
+    """Decorator that marks an async controller method as a message bus handler.
+
+    The decorated method must be a coroutine with exactly two parameters
+    (``self`` and the message), where the message is annotated either with a
+    ``Message`` subclass or with ``MessageOf[YourMessage]``. The enclosing class
+    must be decorated with ``MessageBusController`` for the handler to be
+    discovered.
+
+    Example::
+
+        @MessageBusController()
+        class OrderHandlers:
+            @MessageHandler(OrderCreated, timeout=30, nack_on_exception=True)
+            async def on_order_created(self, message: MessageOf[OrderCreated]) -> None:
+                order = message.payload()
+    """
 
     def __init__(
         self,
@@ -63,6 +79,32 @@ class MessageHandler(GenericStackableDecorator[AcceptableHandler]):
         group: str | None = None,
         channel_id: str | None = None,
     ) -> None:
+        """
+        Initialize the ``MessageHandler``.
+
+        Args:
+            message: The ``Message`` subclass this handler consumes.
+            timeout: Maximum seconds a single handling may take. Defaults to the
+            ``JARARACA_MESSAGEBUS_HANDLER_TIMEOUT`` environment variable, or no
+            timeout when it is unset.
+            exception_handler: Callback invoked with the exception raised by the
+            handler.
+            nack_on_exception: Whether an exception raised by the handler makes the
+            message be nacked. Defaults to ``JARARACA_MESSAGEBUS_NACK_ON_EXCEPTION``
+            (False when unset).
+            nack_delay_on_exception: Seconds to wait before the nacked message is
+            redelivered. Defaults to ``JARARACA_MESSAGEBUS_NACK_DELAY_ON_EXCEPTION``
+            or 5.0.
+            auto_ack: Whether the message is acknowledged automatically as soon as
+            it is received. Defaults to ``JARARACA_MESSAGEBUS_AUTO_ACK`` (False
+            when unset).
+            name: Optional name that identifies this handler.
+            retry_config: Retry policy applied to failures of this handler.
+            group: Handler group used to select which handlers a worker runs.
+            Defaults to ``JARARACA_MESSAGEBUS_HANDLER_GROUP`` or ``"DEFAULT"``.
+            channel_id: Optional identifier of the channel the handler consumes
+            through. Falls back to the worker default when None.
+        """
         self.message_type = message
 
         self.timeout = timeout
@@ -80,6 +122,12 @@ class MessageHandler(GenericStackableDecorator[AcceptableHandler]):
         return cast(MessageHandlerT, super().__call__(subject))
 
     def pre_decorated(self, subject: FUNC_OR_TYPE_T) -> None:
+        """Validate the decorated function signature before the decorator is applied.
+
+        Raises:
+            RuntimeError: If the signature does not follow the handler contract. See
+                ``validate_decorated_fn``.
+        """
         MessageHandler.validate_decorated_fn(subject)
 
     @staticmethod
@@ -189,6 +237,20 @@ def get_messagebus_member_specs(
 
 
 class MessageBusController(StackableDecorator):
+    """Class decorator that registers a class as a message bus controller.
+
+    Every method of the class (and, by default, of its bases) decorated with
+    ``MessageHandler`` or ``ScheduledAction`` is collected so the worker and
+    scheduler can dispatch to it.
+
+    Example::
+
+        @MessageBusController()
+        class OrderHandlers:
+            @MessageHandler(OrderCreated)
+            async def on_order_created(self, message: MessageOf[OrderCreated]) -> None:
+                ...
+    """
 
     def __init__(
         self,
@@ -196,6 +258,15 @@ class MessageBusController(StackableDecorator):
         inherit_class_decorators: bool = True,
         inherit_methods_decorators: bool = True,
     ) -> None:
+        """
+        Initialize the ``MessageBusController``.
+
+        Args:
+            inherit_class_decorators: Whether decorators declared on base classes
+            are taken into account.
+            inherit_methods_decorators: Whether decorators declared on overridden
+            base class methods are taken into account.
+        """
         self.messagebus_factory: (
             Callable[[Any], tuple[MESSAGE_HANDLER_DATA_SET, SCHEDULED_ACTION_DATA_SET]]
             | None
@@ -209,11 +280,20 @@ class MessageBusController(StackableDecorator):
     ) -> Callable[
         [FUNC_OR_TYPE_T], tuple[MESSAGE_HANDLER_DATA_SET, SCHEDULED_ACTION_DATA_SET]
     ]:
+        """Return the factory that extracts the handlers and scheduled actions.
+
+        The factory receives a controller instance and returns the set of message
+        handlers and the set of scheduled actions declared by it.
+
+        Raises:
+            Exception: If the class has not been decorated yet.
+        """
         if self.messagebus_factory is None:
             raise Exception("MessageBus factory is not set")
         return self.messagebus_factory
 
     def post_decorated(self, subject: FUNC_OR_TYPE_T) -> None:
+        """Build the messagebus factory for the decorated class."""
 
         def messagebus_factory(
             instance: FUNC_OR_TYPE_T,

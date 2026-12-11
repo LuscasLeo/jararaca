@@ -42,6 +42,14 @@ def start_span(
     name: str,
     attributes: AttributeMap | None = None,
 ) -> Generator[None, Any, None]:
+    """Open a span named ``name`` for the duration of the ``with`` block.
+
+    Does nothing when tracing is not active.
+
+    Args:
+        name: Name of the span.
+        attributes: Attributes set on the span when it starts.
+    """
     if trace_context_provider := get_tracing_ctx_provider():
         with trace_context_provider.start_span_context(
             trace_name=name, context_attributes=attributes
@@ -55,6 +63,7 @@ def spawn_trace(
     name: str,
     attributes: AttributeMap | None = None,
 ) -> typing.ContextManager[None]:
+    """Deprecated alias of ``start_span``. Logs a warning and delegates to it."""
     logging.warning(
         "spawn_trace is deprecated, use start_span as context manager instead."
     )
@@ -65,6 +74,12 @@ def add_event(
     name: str,
     attributes: AttributeMap | None = None,
 ) -> None:
+    """Add an event to the current span. Does nothing when tracing is not active.
+
+    Args:
+        name: Name of the event.
+        attributes: Attributes attached to the event.
+    """
 
     if trace_context_provider := get_tracing_ctx_provider():
         trace_context_provider.add_event(
@@ -74,6 +89,7 @@ def add_event(
 
 
 def set_span_status(status_code: Literal["OK", "ERROR", "UNSET"]) -> None:
+    """Set the status of the current span. Does nothing when tracing is off."""
 
     if trace_context_provider := get_tracing_ctx_provider():
         trace_context_provider.set_span_status(status_code=status_code)
@@ -84,6 +100,13 @@ def record_exception(
     attributes: AttributeMap | None = None,
     escaped: bool = False,
 ) -> None:
+    """Record an exception on the current span. Does nothing when tracing is off.
+
+    Args:
+        exception: The exception to record.
+        attributes: Extra attributes attached to the exception event.
+        escaped: Whether the exception escaped the span scope.
+    """
 
     if trace_context_provider := get_tracing_ctx_provider():
         trace_context_provider.record_exception(
@@ -97,6 +120,11 @@ def set_span_attribute(
     key: str,
     value: AttributeValue,
 ) -> None:
+    """Set an attribute on the current (innermost) span.
+
+    Does nothing when tracing is not active. See ``set_root_span_attribute`` to
+    write to the root span instead.
+    """
 
     if trace_context_provider := get_tracing_ctx_provider():
         trace_context_provider.set_span_attribute(
@@ -149,6 +177,7 @@ def get_root_span() -> TracingSpan | None:
 
 
 def get_tracing_provider() -> TracingContextProvider | None:
+    """Return the active tracing provider, or None when tracing is not active."""
     return get_tracing_ctx_provider()
 
 
@@ -211,6 +240,7 @@ def get_flow_id() -> str | None:
 
 
 def get_current_span_context() -> TracingSpanContext | None:
+    """Return the context of the current span, or None when tracing is off."""
 
     if trace_context_provider := get_tracing_ctx_provider():
         return trace_context_provider.get_current_span_context()
@@ -218,6 +248,7 @@ def get_current_span_context() -> TracingSpanContext | None:
 
 
 def get_current_span() -> TracingSpan | None:
+    """Return the current span, or None when tracing is not active."""
 
     if trace_context_provider := get_tracing_ctx_provider():
         return trace_context_provider.get_current_span()
@@ -225,6 +256,11 @@ def get_current_span() -> TracingSpan | None:
 
 
 def add_span_link(span_context: TracingSpanContext) -> None:
+    """Link the current span to another span. Does nothing when tracing is off.
+
+    Args:
+        span_context: Context of the span to link to.
+    """
 
     if trace_context_provider := get_tracing_ctx_provider():
         trace_context_provider.add_link(span_context=span_context)

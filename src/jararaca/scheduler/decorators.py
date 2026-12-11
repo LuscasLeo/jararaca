@@ -25,6 +25,13 @@ DEFAULT_CHANNEL_ID = get_env_str("JARARACA_MESSAGEBUS_CHANNEL_ID") or DEFAULT
 
 
 class ScheduledAction(StackableDecorator):
+    """Decorator that schedules a controller method to run on a cron expression.
+
+    Example::
+
+        @ScheduledAction("*/5 * * * *", exclusive=True)
+        async def sync(self) -> None: ...
+    """
 
     def __init__(
         self,

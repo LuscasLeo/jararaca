@@ -38,15 +38,24 @@ def _raise_if_dropped(websocket: WebSocket) -> None:
 
 
 async def receive_ws_text(websocket: WebSocket) -> str:
+    """
+    Like ``websocket.receive_text()``, raising ``WebSocketDisconnect(1006)`` if the socket dropped.
+    """
     _raise_if_dropped(websocket)
     return await websocket.receive_text()
 
 
 async def receive_ws_bytes(websocket: WebSocket) -> bytes:
+    """
+    Like ``websocket.receive_bytes()``, raising ``WebSocketDisconnect(1006)`` if the socket dropped.
+    """
     _raise_if_dropped(websocket)
     return await websocket.receive_bytes()
 
 
 async def receive_ws_json(websocket: WebSocket, mode: str = "text") -> Any:
+    """
+    Like ``websocket.receive_json(mode)``, raising ``WebSocketDisconnect(1006)`` if the socket dropped.
+    """
     _raise_if_dropped(websocket)
     return await websocket.receive_json(mode=mode)

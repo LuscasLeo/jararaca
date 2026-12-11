@@ -82,6 +82,14 @@ class ResponseStartedMarker:
     def __init__(
         self, app: ASGIApp, *, scope_key: str = RESPONSE_STARTED_SCOPE_KEY
     ) -> None:
+        """
+        Initialize the ``ResponseStartedMarker``.
+
+        Args:
+            app: The wrapped ASGI application.
+            scope_key: Key set in the ASGI scope to record whether the response has
+                started.
+        """
         self.app = app
         self.scope_key = scope_key
 
@@ -207,6 +215,9 @@ def ClientCancellationGuardFor(
 
 
 ClientCancellationGuard = Depends(client_cancellation_guard)
+"""
+Dependency guarding every HTTP method, built by :func:`client_cancellation_guard_for` with defaults.
+"""
 
 
 class QueryGuard:
@@ -220,6 +231,16 @@ class QueryGuard:
         exception: ExceptionFactory = ClientDisconnected,
         timeout_exception: ExceptionFactory = _query_timed_out,
     ) -> None:
+        """
+        Initialize the ``QueryGuard``.
+
+        Args:
+            request: The request whose connection is watched for disconnection.
+            poll_interval: Seconds between two ``request.is_disconnected()`` checks.
+            exception: Factory of the exception raised when the client disconnects.
+            timeout_exception: Factory of the exception raised when the timeout
+                elapses (defaults to an ``HTTPException`` 504).
+        """
         self.request = request
         self.poll_interval = poll_interval
         self.exception = exception
@@ -230,6 +251,23 @@ class QueryGuard:
             await asyncio.sleep(self.poll_interval)
 
     async def run(self, aw: Awaitable[T], timeout: float | None = None) -> T:
+        """
+        Await *aw*, abandoning it if the client disconnects or *timeout* elapses.
+
+        The awaitable is always cancelled and awaited before returning if it has not
+        finished, so no work is left running in the background.
+
+        Args:
+            aw: The awaitable to run, typically a database query.
+            timeout: Maximum seconds to wait; ``None`` waits without limit.
+
+        Returns:
+            The result of *aw*.
+
+        Raises:
+            BaseException: The result of the ``exception`` factory when the client
+                disconnected first, or of ``timeout_exception`` when the timeout hit.
+        """
         task = asyncio.ensure_future(aw)
         watcher = asyncio.create_task(self._watch_disconnect())
         try:
@@ -255,6 +293,9 @@ def get_guard(request: Request) -> QueryGuard:
 
 
 ClientDisconnectionGuard = Annotated[QueryGuard, Depends(get_guard)]
+"""
+Annotated :class:`QueryGuard` dependency; declare a parameter with this type to receive a guard bound to the current request.
+"""
 
 
 async def client_disconnected_exception_handler(

@@ -177,6 +177,14 @@ def provide_message_publisher(
 
 
 def use_publisher(connecton_name: str = "default") -> InternalMessagePublisher:
+    """Return the message publisher registered for the current context.
+
+    Args:
+        connecton_name: Name the publisher was registered under.
+
+    Raises:
+        ValueError: If no publisher is registered under that name.
+    """
     publisher = message_publishers_ctx.get({}).get(connecton_name)
     if publisher is None:
         raise ValueError(f"MessagePublisher not found for connection {connecton_name}")

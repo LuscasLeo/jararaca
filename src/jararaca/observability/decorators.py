@@ -123,6 +123,16 @@ def default_trace_mapper(*args: Any, **kwargs: Any) -> dict[str, str]:
 
 
 class TracedFunc:
+    """Decorator that runs an async function inside a tracing span.
+
+    When no tracing provider is active the function runs untouched.
+
+    Example::
+
+        @TracedFunc("charge-customer")
+        async def charge(customer_id: int) -> None:
+            ...
+    """
 
     def __init__(
         self,
@@ -130,6 +140,14 @@ class TracedFunc:
         *,
         trace_mapper: Callable[..., dict[str, str]] | None = None,
     ):
+        """
+        Initialize the ``TracedFunc``.
+
+        Args:
+            trace_name: Name of the span. Defaults to the decorated function name.
+            trace_mapper: Receives the call arguments and returns the span
+            attributes. By default it records ``str(args)`` and ``str(kwargs)``.
+        """
         self.trace_name = trace_name
         self.trace_mapper = trace_mapper or default_trace_mapper
 

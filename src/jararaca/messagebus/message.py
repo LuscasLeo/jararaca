@@ -16,6 +16,20 @@ from jararaca.messagebus.publisher import (
 
 
 class Message(IMessage):
+    """Base class for messages published on and consumed from the message bus.
+
+    Subclasses are Pydantic models identified by the ``MESSAGE_TOPIC`` class
+    variable. Use ``publish`` to send one right away and ``delay`` or
+    ``schedule`` to dispatch it later.
+
+    Example::
+
+        class OrderCreated(Message):
+            MESSAGE_TOPIC = "order.created"
+            order_id: int
+
+        await OrderCreated(order_id=1).publish()
+    """
 
     async def publish(self) -> None:
         """
@@ -134,6 +148,13 @@ class MessagePayloadValidationError(Exception):
     """
 
     def __init__(self, message_type: type[Any], error: ValidationError) -> None:
+        """
+        Initialize the ``MessagePayloadValidationError``.
+
+        Args:
+            message_type: The message type the body was expected to be.
+            error: The Pydantic validation error that was raised.
+        """
         self.message_type = message_type
         self.error = error
         super().__init__(
@@ -143,6 +164,11 @@ class MessagePayloadValidationError(Exception):
 
 
 class MessageOf(Protocol, Generic[INHERITS_MESSAGE_CO]):
+    """Envelope of a received message, to be used as the handler parameter type.
+
+    Handlers annotate their parameter as ``MessageOf[YourMessage]`` to defer
+    parsing the body and read it with ``payload()``.
+    """
 
     def payload(self) -> INHERITS_MESSAGE_CO:
         """

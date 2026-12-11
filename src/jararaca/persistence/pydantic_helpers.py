@@ -19,6 +19,13 @@ class ValidatedJSON(Generic[T]):
     __slots__ = ("_raw", "_model_type", "_cache", "_error", "_attempted")
 
     def __init__(self, raw: dict[str, Any] | None, model_type: Type[T]) -> None:
+        """
+        Initialize the ``ValidatedJSON``.
+
+        Args:
+            raw: The JSON payload as stored in the database, or `None`.
+            model_type: The Pydantic model the payload is validated against.
+        """
         self._raw = raw
         self._model_type = model_type
         self._cache: T | None = None
@@ -38,10 +45,12 @@ class ValidatedJSON(Generic[T]):
 
     @property
     def is_null(self) -> bool:
+        """Whether the stored JSON is `None`."""
         return self._raw is None
 
     @property
     def is_valid(self) -> bool:
+        """Whether the stored JSON validates against the model (validates lazily)."""
         self._attempt()
         return self._error is None
 
@@ -68,16 +77,50 @@ class ValidatedJSON(Generic[T]):
 
 
 class PydanticJSONB(TypeDecorator[T | ValidatedJSON[T]], Generic[T]):
+    """
+    SQLAlchemy column type storing a Pydantic model as PostgreSQL JSONB.
+
+    On write, models (or dict-like values) are validated and dumped in JSON mode.
+    On read, values are wrapped in a `ValidatedJSON` so a malformed row never
+    breaks a fetch; validation happens on `get()` / `get_or_none()`.
+
+    Example::
+
+        class Settings(BaseModel):
+            theme: str
+
+        class User(BaseEntity):
+            __tablename__ = "user"
+            id: Mapped[int] = mapped_column(primary_key=True)
+            settings: Mapped[ValidatedJSON[Settings]] = mapped_column(
+                PydanticJSONB(Settings)
+            )
+    """
+
     impl = JSONB
     cache_ok = True
 
     def __init__(self, pydantic_type: Type[T], *args: Any, **kwargs: Any) -> None:
+        """
+        Initialize the ``PydanticJSONB``.
+
+        Args:
+            pydantic_type: The Pydantic model class stored in the column.
+            *args: Forwarded to `TypeDecorator`.
+            **kwargs: Forwarded to `TypeDecorator`.
+        """
         super().__init__(*args, **kwargs)
         self.pydantic_type = pydantic_type
 
     def process_bind_param(
         self, value: T | ValidatedJSON[T] | None, dialect: Dialect
     ) -> dict[str, Any] | None:
+        """
+        Converts a value to the JSON dict sent to the database.
+
+        Raises:
+            ValidationError: If the value does not match the Pydantic model.
+        """
         if value is None:
             return None
         if isinstance(value, ValidatedJSON):
@@ -89,6 +132,7 @@ class PydanticJSONB(TypeDecorator[T | ValidatedJSON[T]], Generic[T]):
     def process_result_value(
         self, value: dict[str, Any] | None, dialect: Dialect
     ) -> ValidatedJSON[T]:
+        """Wraps the raw JSON read from the database in a lazy `ValidatedJSON`."""
         # never raises — validation deferred until .get()/.get_or_none()/.is_valid is called
         return ValidatedJSON(value, self.pydantic_type)
 

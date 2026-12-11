@@ -34,12 +34,30 @@ class FromEnvConfigParser(ConfigParser):
 
 
 class AppConfigurationInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
+    """Interceptor that builds and registers the application configuration models.
+
+    On startup it instantiates every configuration model (the global ones and those
+    required by controllers through ``RequiresConfig``) with the config parser and
+    registers the instances in the container under their tokens.
+
+    Example::
+
+        AppConfigurationInterceptor(global_configs=[(DB_TOKEN, DatabaseConfig)])
+    """
 
     def __init__(
         self,
         global_configs: Sequence[Tuple[Token[Any], Type[BaseModel]]] = [],
         config_parser: ConfigParser = FromEnvConfigParser(),
     ):
+        """
+        Initialize the ``AppConfigurationInterceptor``.
+
+        Args:
+            global_configs: Pairs of token and model type always registered.
+            config_parser: Builds a model instance from its type; reads environment
+            variables by default.
+        """
         self.global_configs = global_configs
         self.config_parser = config_parser
 
@@ -47,14 +65,21 @@ class AppConfigurationInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
     async def intercept(
         self, app_context: AppTransactionContext
     ) -> AsyncGenerator[None, None]:
+        """Per-transaction interception; does nothing."""
         yield
 
     def instance_basemodels(self, basemodel_type: Type[BaseModel]) -> BaseModel:
+        """Build an instance of ``basemodel_type`` with the config parser."""
         return self.config_parser(basemodel_type)
 
     def get_configs_from_application(
         self, app: Microservice, container: Container
     ) -> Sequence[Tuple[Token[Any], Type[BaseModel]]]:
+        """Return the (token, model type) pairs to register.
+
+        Includes the global configs and the configs of controllers decorated with
+        ``RequiresConfig``.
+        """
         return [
             *self.global_configs,
             *[
@@ -70,6 +95,12 @@ class AppConfigurationInterceptor(AppInterceptor, AppInterceptorWithLifecycle):
         app: Microservice,
         container: Container,
     ) -> AsyncGenerator[None, None]:
+        """Instantiate and register all configuration models on application startup.
+
+        Raises:
+            AppConfigValidationError: If any model fails to be created; all errors are
+                reported together.
+        """
 
         configs = [
             *self.global_configs,
